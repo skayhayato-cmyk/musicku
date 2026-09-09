@@ -1,0 +1,261 @@
+@import "tailwindcss";
+
+@theme {
+  --color-spotify: #ffffff;
+  --color-spotify-dark: #e5e5e5;
+  --color-spotify-light: #ffffff;
+  --color-liquid-mint: #ffffff;
+  --color-liquid-cyan: #d4d4d4;
+  --color-dark-bg: #000000;
+  --color-dark-card: #121212;
+  --color-dark-hover: #1f1f1f;
+  --color-dark-elevated: #181818;
+}
+
+/* iOS Liquid Glass Monochrome Design System & GPU-Composited Accents */
+:root {
+  --ios-blur: blur(24px);
+  --ios-glass-bg: rgba(18, 18, 18, 0.78);
+  --ios-glass-border: rgba(255, 255, 255, 0.12);
+  --ios-glass-specular: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 0 rgba(0, 0, 0, 0.6);
+  --liquid-glow: 0 0 20px rgba(255, 255, 255, 0.22);
+}
+
+/* Background canvas with luxury black-and-white gradient atmosphere */
+body {
+  background-color: #000000;
+  color: #f3f4f6;
+  background-image: 
+    radial-gradient(ellipse 80% 50% at 50% -12%, rgba(255, 255, 255, 0.09), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 15%, rgba(255, 255, 255, 0.04), transparent 60%),
+    radial-gradient(ellipse 50% 50% at 15% 85%, rgba(255, 255, 255, 0.03), transparent 50%),
+    linear-gradient(180deg, #161616 0%, #0d0d0d 35%, #050505 70%, #000000 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Glassmorphism utility classes optimized for smooth GPU compositing */
+.ios-glass {
+  background-color: var(--ios-glass-bg);
+  backdrop-filter: var(--ios-blur);
+  -webkit-backdrop-filter: var(--ios-blur);
+  border: 1px solid var(--ios-glass-border);
+  box-shadow: var(--ios-glass-specular), 0 12px 36px 0 rgba(0, 0, 0, 0.65);
+  transform: translateZ(0); /* GPU acceleration */
+  will-change: transform;
+}
+
+/* Liquid interactive monochrome card */
+.ios-glass-card {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16), 0 6px 24px rgba(0, 0, 0, 0.4);
+  transform: translateZ(0);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
+  contain: paint;
+  will-change: transform;
+}
+
+.ios-glass-card:hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 100%);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.3), 0 12px 36px rgba(0, 0, 0, 0.6);
+}
+
+/* Liquid capsule pill */
+.ios-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.04) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.2), 0 4px 16px rgba(0, 0, 0, 0.3);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateZ(0);
+}
+
+.ios-pill:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.07) 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Active Liquid pill glowing monochrome */
+.ios-pill-active {
+  background: linear-gradient(135deg, #ffffff 0%, #e2e2e2 100%) !important;
+  color: #000000 !important;
+  border-color: rgba(255, 255, 255, 0.6) !important;
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.35), inset 0 1px 0 0 rgba(255, 255, 255, 0.8) !important;
+}
+
+/* Floating liquid dock & mini player */
+.ios-floating-dock {
+  background: linear-gradient(180deg, rgba(28, 28, 28, 0.88) 0%, rgba(10, 10, 10, 0.94) 100%);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.25), 0 16px 40px rgba(0, 0, 0, 0.7);
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+.ios-floating-player {
+  background: linear-gradient(135deg, rgba(32, 32, 32, 0.92) 0%, rgba(12, 12, 12, 0.96) 100%);
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.25), 0 12px 34px rgba(0, 0, 0, 0.65);
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+/* Fallback for ultra low-end browsers without backdrop-filter support */
+@supports not (backdrop-filter: blur(1px)) {
+  .ios-glass,
+  .ios-glass-card,
+  .ios-pill,
+  .ios-floating-dock,
+  .ios-floating-player {
+    background-color: #141414 !important;
+  }
+}
+
+/* Performance virtualization helper */
+.virtual-content {
+  content-visibility: auto;
+  contain-intrinsic-size: 220px;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+/* Range inputs */
+input[type="range"] {
+  accent-color: #ffffff;
+  height: 4px;
+}
+
+/* GPU-accelerated Animations */
+@keyframes equalizerWave1 {
+  0%, 100% { height: 4px; }
+  50% { height: 16px; }
+}
+
+@keyframes equalizerWave2 {
+  0%, 100% { height: 7px; }
+  50% { height: 14px; }
+}
+
+@keyframes equalizerWave3 {
+  0%, 100% { height: 3px; }
+  50% { height: 18px; }
+}
+
+@keyframes rotateSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulseWhiteGlow {
+  0%, 100% { box-shadow: 0 0 12px rgba(255, 255, 255, 0.2); }
+  50% { box-shadow: 0 0 24px rgba(255, 255, 255, 0.45); }
+}
+
+.animate-rotate-slow {
+  animation: rotateSlow 20s linear infinite;
+  will-change: transform;
+}
+
+.animate-equalizer-1 {
+  animation: equalizerWave1 0.75s ease-in-out infinite;
+  will-change: height;
+}
+.animate-equalizer-2 {
+  animation: equalizerWave2 0.6s ease-in-out infinite 0.12s;
+  will-change: height;
+}
+.animate-equalizer-3 {
+  animation: equalizerWave3 0.85s ease-in-out infinite 0.25s;
+  will-change: height;
+}
+
+.animate-pulse-glow {
+  animation: pulseWhiteGlow 3s ease-in-out infinite;
+}
+
+/* GPU-optimized Smooth Ambient Monochrome Lighting Animations */
+@keyframes ambientDrift1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.18;
+  }
+  50% {
+    transform: translate3d(25px, -15px, 0) scale(1.08);
+    opacity: 0.28;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.18;
+  }
+}
+
+@keyframes ambientDrift2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.12;
+  }
+  50% {
+    transform: translate3d(-30px, 20px, 0) scale(1.12);
+    opacity: 0.22;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.12;
+  }
+}
+
+@keyframes ambientBreathe {
+  0%, 100% {
+    opacity: 0.15;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.32;
+    transform: scale(1.04);
+  }
+}
+
+.animate-ambient-1 {
+  animation: ambientDrift1 14s ease-in-out infinite;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+}
+
+.animate-ambient-2 {
+  animation: ambientDrift2 18s ease-in-out infinite;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+}
+
+.animate-ambient-breathe {
+  animation: ambientBreathe 9s ease-in-out infinite;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+}

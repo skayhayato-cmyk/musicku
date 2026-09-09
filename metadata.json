@@ -1,0 +1,6 @@
+{
+  "name": "nexamusic",
+  "description": "Full-stack music streaming platform inspired by Spotify and YouTube Music, featuring live search, custom playlists, queue management, and rich audio playback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
