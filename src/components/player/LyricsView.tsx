@@ -116,22 +116,56 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
     return Math.min(100, (elapsedInLine / expectedSingDuration) * 100);
   }, [activeIndex, cleanedSyncedLines, effectiveTime]);
 
-  // Smooth scroll container to active line (container-relative, never shakes viewport)
+  // Smooth scroll container to active line with fluid cubic easing animation
+  const scrollAnimationRef = useRef<number | null>(null);
+
   const scrollToActiveLine = useCallback((smooth = true) => {
     const container = scrollContainerRef.current;
     const el = activeLineRef.current;
     if (!container || !el) return;
 
+    if (scrollAnimationRef.current) {
+      cancelAnimationFrame(scrollAnimationRef.current);
+      scrollAnimationRef.current = null;
+    }
+
     const containerRect = container.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const currentScrollTop = container.scrollTop;
     const elRelativeTop = elRect.top - containerRect.top + currentScrollTop;
-    const targetScrollTop = elRelativeTop - (container.clientHeight / 2) + (el.clientHeight / 2);
+    // Optical focal center: ~38% from top for optimal reading ahead
+    const focalOffset = container.clientHeight * 0.38;
+    const targetScrollTop = Math.max(0, elRelativeTop - focalOffset + el.clientHeight / 2);
 
-    container.scrollTo({
-      top: Math.max(0, targetScrollTop),
-      behavior: smooth ? 'smooth' : 'auto',
-    });
+    if (!smooth) {
+      container.scrollTop = targetScrollTop;
+      return;
+    }
+
+    const start = container.scrollTop;
+    const change = targetScrollTop - start;
+    if (Math.abs(change) < 3) return;
+
+    const duration = 480; // ms for ultra-smooth fluid drift
+    const startTime = performance.now();
+
+    // Smooth cubic bezier easing
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = easeOutCubic(progress);
+      container.scrollTop = start + change * eased;
+
+      if (progress < 1) {
+        scrollAnimationRef.current = requestAnimationFrame(step);
+      } else {
+        scrollAnimationRef.current = null;
+      }
+    };
+
+    scrollAnimationRef.current = requestAnimationFrame(step);
   }, []);
 
   // Smooth scroll effect triggered by activeIndex changes
@@ -603,26 +637,38 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
                     </span>
                   )}
 
-                  {/* Lyric text with karaoke glow illumination */}
+                  {/* Lyric text with continuous fluid karaoke glow illumination */}
                   <div className="relative inline-block max-w-3xl">
                     <p
-                      className={`${sizeClass} tracking-tight leading-relaxed transition-all duration-300 ${
+                      className={`${sizeClass} tracking-tight leading-relaxed transition-all duration-300 select-none ${
                         isActive
-                          ? 'text-white font-black drop-shadow-[0_0_20px_rgba(255,255,255,0.45)]'
+                          ? 'font-black drop-shadow-[0_0_24px_rgba(255,255,255,0.65)]'
                           : isPassed
-                          ? 'text-white/45 group-hover:text-white/75'
+                          ? 'text-white/40 group-hover:text-white/75'
                           : 'text-white/30 group-hover:text-white/70'
                       } ${isInstrumental ? 'italic text-white/50 flex items-center gap-2 justify-center' : ''}`}
+                      style={
+                        isActive && isPlaying && !isInstrumental
+                          ? {
+                              backgroundImage: `linear-gradient(to right, #ffffff 0%, #ffffff ${activeLineProgress}%, rgba(255, 255, 255, 0.35) ${Math.min(
+                                100,
+                                activeLineProgress + 4
+                              )}%, rgba(255, 255, 255, 0.35) 100%)`,
+                              WebkitBackgroundClip: 'text',
+                              WebkitTextFillColor: 'transparent',
+                            }
+                          : undefined
+                      }
                     >
                       {isInstrumental && <Music className="w-4 h-4 inline animate-pulse" />}
                       <span>{line.text}</span>
                     </p>
 
-                    {/* Active Karaoke Progress underline */}
+                    {/* Active Karaoke Progress indicator */}
                     {isActive && isPlaying && !isInstrumental && (
-                      <div className="h-0.5 w-full bg-white/15 rounded-full mt-1.5 overflow-hidden">
+                      <div className="h-1 w-full bg-white/10 rounded-full mt-2 overflow-hidden shadow-inner">
                         <div
-                          className="h-full bg-gradient-to-r from-white via-zinc-100 to-white transition-all duration-100 ease-linear shadow-[0_0_8px_rgba(255,255,255,0.8)]"
+                          className="h-full bg-gradient-to-r from-white via-zinc-200 to-white transition-all duration-150 ease-linear shadow-[0_0_10px_rgba(255,255,255,0.9)]"
                           style={{ width: `${activeLineProgress}%` }}
                         />
                       </div>
