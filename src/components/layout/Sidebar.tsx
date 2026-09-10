@@ -1,6 +1,7 @@
 import React from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useLibraryStore } from '../../store/libraryStore';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import {
   Home,
   Search,
@@ -9,7 +10,6 @@ import {
   Heart,
   Music4,
   Radio,
-  Disc3,
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
@@ -27,26 +27,26 @@ export const Sidebar: React.FC = () => {
       id="app-sidebar"
       className="hidden md:flex flex-col w-60 lg:w-64 ios-glass border-r border-white/10 h-full p-4 select-none shrink-0"
     >
-      {/* Brand Logo */}
+      {/* Brand Logo: nexamusic (Spotify-inspired) */}
       <div
         onClick={() => navigate('home')}
         className="flex items-center gap-3 px-3 py-3 mb-4 cursor-pointer group"
       >
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-white via-zinc-200 to-zinc-400 flex items-center justify-center text-black shadow-lg shadow-white/10 group-hover:scale-105 transition-transform">
-          <Disc3 className="w-5 h-5 animate-rotate-slow" />
+        <div className="w-10 h-10 rounded-2xl bg-black border border-[#1db954]/40 flex items-center justify-center text-[#1db954] shadow-lg shadow-[#1db954]/15 group-hover:scale-105 transition-transform overflow-hidden p-1.5">
+          <img src="/icon.svg" alt="nexamusic logo" className="w-full h-full object-contain" />
         </div>
         <div>
-          <span className="font-bold text-lg text-white tracking-tight flex items-center gap-1">
-            VibeStream
+          <span className="font-black text-lg text-white tracking-tight flex items-center gap-1.5">
+            nexamusic
           </span>
-          <span className="text-[10px] text-white/70 font-semibold tracking-wider uppercase block -mt-1">
-            Music Streaming
+          <span className="text-[10px] text-[#1db954] font-bold tracking-wider uppercase block -mt-0.5">
+            PWA Streaming
           </span>
         </div>
       </div>
 
       {/* Main Navigation links */}
-      <div className="space-y-1 mb-6">
+      <div className="space-y-1 mb-4">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activePage === item.id;
@@ -65,6 +65,11 @@ export const Sidebar: React.FC = () => {
             </button>
           );
         })}
+      </div>
+
+      {/* In-App PWA Install Action */}
+      <div className="mb-4">
+        <PWAInstallButton variant="sidebar" />
       </div>
 
       {/* Library & Playlists Section */}

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#181818" />
+      <stop offset="50%" stop-color="#121212" />
+      <stop offset="100%" stop-color="#0a0a0a" />
+    </linearGradient>
+    <linearGradient id="spotifyGreen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1ed760" />
+      <stop offset="100%" stop-color="#1db954" />
+    </linearGradient>
+    <linearGradient id="accentGlow" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- Background base -->
+  <rect width="512" height="512" rx="110" fill="url(#bgGrad)" />
+  
+  <!-- Outer subtle emerald ambient circle -->
+  <circle cx="256" cy="256" r="230" fill="none" stroke="#1db954" stroke-width="1.5" stroke-opacity="0.2" />
+  
+  <!-- Scaled and centered logo group -->
+  <g transform="translate(30.72, 30.72) scale(0.88)">
+    <!-- Outer vibrant disc ring -->
+    <circle cx="256" cy="256" r="210" fill="#141414" stroke="url(#spotifyGreen)" stroke-width="8" stroke-opacity="0.4" />
+    <circle cx="256" cy="256" r="198" fill="#181818" />
+
+    <!-- Spotify-style Acoustic Sound Waves -->
+    <!-- Top / Outer Wave -->
+    <path d="M 130 185 C 190 145, 322 145, 382 185" 
+          fill="none" 
+          stroke="url(#spotifyGreen)" 
+          stroke-width="26" 
+          stroke-linecap="round" 
+          filter="url(#glow)" />
+    
+    <!-- Middle Wave -->
+    <path d="M 148 238 C 200 205, 312 205, 364 238" 
+          fill="none" 
+          stroke="url(#spotifyGreen)" 
+          stroke-width="24" 
+          stroke-linecap="round" />
+    
+    <!-- Bottom Wave with subtle accent -->
+    <path d="M 166 290 C 208 265, 304 265, 346 290" 
+          fill="none" 
+          stroke="url(#accentGlow)" 
+          stroke-width="22" 
+          stroke-linecap="round" />
+
+    <!-- Center 'N' monogram pulse notch -->
+    <g transform="translate(256, 360)">
+      <circle cx="0" cy="0" r="20" fill="url(#spotifyGreen)" />
+      <polygon points="-6,-9 8,0 -6,9" fill="#121212" />
+    </g>
+  </g>
+</svg>

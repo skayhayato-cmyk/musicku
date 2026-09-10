@@ -8,6 +8,7 @@ import { SongCard } from '../components/cards/SongCard';
 import { PlaylistCard } from '../components/cards/PlaylistCard';
 import { ArtistCard } from '../components/cards/ArtistCard';
 import { CardSkeleton } from '../components/ui/Skeleton';
+import { PWAInstallButton } from '../components/pwa/PWAInstallButton';
 import {
   Play,
   Sparkles,
@@ -248,6 +249,9 @@ export const Home: React.FC = () => {
           <Bell className="w-4 h-4" />
         </button>
       </div>
+
+      {/* PWA Install Banner */}
+      <PWAInstallButton variant="banner" />
 
       {/* 2. Dynamic Greeting & 2-Column Quick Jump Grid (Spotify iOS Liquid Grid) */}
       <section>

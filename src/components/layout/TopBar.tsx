@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { api } from '../../lib/api';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import {
   ChevronLeft,
   ChevronRight,
@@ -156,10 +157,11 @@ export const TopBar: React.FC = () => {
         )}
       </div>
 
-      {/* Right: Audio Streaming status badge */}
-      <div className="flex items-center gap-3">
+      {/* Right: PWA Install + Audio Streaming status badge */}
+      <div className="flex items-center gap-2 sm:gap-3">
+        <PWAInstallButton variant="topbar" />
         <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-white/80">
-          <div className="w-2 h-2 rounded-full bg-white animate-pulse" />
+          <div className="w-2 h-2 rounded-full bg-[#1db954] animate-pulse" />
           <Headphones className="w-3.5 h-3.5 text-white" />
           <span>Streaming Live</span>
         </div>
