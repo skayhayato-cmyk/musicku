@@ -81,8 +81,19 @@ export const TopBar: React.FC = () => {
       id="app-topbar"
       className="sticky top-0 z-30 flex items-center justify-between px-4 md:px-8 py-3 ios-glass border-b border-white/10"
     >
-      {/* Left: Navigation history controls */}
+      {/* Left: Navigation history controls & mobile brand */}
       <div className="flex items-center gap-2">
+        {/* Mobile brand logo */}
+        <div
+          onClick={() => navigate('home')}
+          className="md:hidden flex items-center gap-2 cursor-pointer mr-1"
+          title="NEXA MUSIC Home"
+        >
+          <div className="w-8 h-8 rounded-xl bg-[#181818] border border-white/20 flex items-center justify-center overflow-hidden p-0.5 shadow-md">
+            <img src="/logo.png" alt="NEXA MUSIC" className="w-full h-full object-contain" />
+          </div>
+        </div>
+
         <button
           onClick={goBack}
           disabled={!canGoBack()}

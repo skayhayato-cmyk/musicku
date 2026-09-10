@@ -121,13 +121,13 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({ isIOS, onClose })
 
         {/* Icon & Title */}
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#121212] to-[#282828] border border-[#1db954]/40 flex items-center justify-center shadow-lg">
-            <img src="/icon.svg" alt="nexamusic logo" className="w-7 h-7" />
+          <div className="w-12 h-12 rounded-2xl bg-[#181818] border border-white/20 flex items-center justify-center shadow-lg overflow-hidden p-1.5">
+            <img src="/logo.png" alt="NEXA MUSIC logo" className="w-full h-full object-contain" />
           </div>
           <div>
-            <h3 className="text-lg font-black text-white tracking-tight">Pasang nexamusic</h3>
-            <p className="text-xs text-[#1db954] font-medium flex items-center gap-1">
-              <Sparkles className="w-3 h-3" /> Seperti Spotify di Layar Utama
+            <h3 className="text-lg font-black text-white tracking-tight">Pasang NEXA MUSIC</h3>
+            <p className="text-xs text-emerald-400 font-medium flex items-center gap-1">
+              <Sparkles className="w-3 h-3" /> Pemutar Musik Layar Utama & Latar Belakang
             </p>
           </div>
         </div>

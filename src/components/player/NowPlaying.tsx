@@ -86,6 +86,7 @@ export const NowPlaying: React.FC = () => {
   const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | null>(null);
   const [sleepTimerRemaining, setSleepTimerRemaining] = useState<number | null>(null);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
+  const [backgroundTipModalOpen, setBackgroundTipModalOpen] = useState(false);
   const [activeDevice, setActiveDevice] = useState<'speaker' | 'airpods' | 'bluetooth'>('speaker');
 
   const sleepTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -808,7 +809,97 @@ export const NowPlaying: React.FC = () => {
                     <Share2 className="w-5 h-5 text-white/80" />
                     <span>Bagikan Lagu</span>
                   </button>
+
+                  <button
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setBackgroundTipModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-white/10 text-left text-sm font-medium border-t border-white/10 mt-1 pt-3"
+                  >
+                    <Smartphone className="w-5 h-5 text-emerald-400" />
+                    <div className="flex flex-col">
+                      <span className="font-semibold text-white">Putar di Latar Belakang</span>
+                      <span className="text-[11px] text-white/60">Panduan saat layar mati / keluar PWA</span>
+                    </div>
+                  </button>
                 </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* MODAL: BACKGROUND PLAYBACK TIPS */}
+        <AnimatePresence>
+          {backgroundTipModalOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-4"
+              onClick={() => setBackgroundTipModalOpen(false)}
+            >
+              <motion.div
+                initial={{ y: 50, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 50, opacity: 0 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm bg-gradient-to-b from-[#222222] to-[#101010] rounded-3xl p-5 border border-white/15 shadow-2xl text-white space-y-4"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                  <div className="flex items-center gap-2">
+                    <Smartphone className="w-5 h-5 text-emerald-400" />
+                    <span className="font-bold text-sm">Putar di Layar Kunci & Latar Belakang</span>
+                  </div>
+                  <button onClick={() => setBackgroundTipModalOpen(false)} className="p-1 text-white/60 hover:text-white">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-3 text-xs text-white/80 leading-relaxed">
+                  <div className="p-3 bg-white/5 rounded-2xl border border-white/10 flex gap-3 items-start">
+                    <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0 font-bold text-xs mt-0.5">
+                      1
+                    </div>
+                    <div>
+                      <p className="font-semibold text-white">Tekan Play di Bar Notifikasi</p>
+                      <p className="text-white/60 mt-0.5">
+                        Di smartphone (Android & iOS), sistem otomatis menjeda media saat beralih aplikasi. Cukup tarik bar notifikasi HP Anda dan tekan tombol <strong>Play (▶)</strong>.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white/5 rounded-2xl border border-white/10 flex gap-3 items-start">
+                    <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0 font-bold text-xs mt-0.5">
+                      2
+                    </div>
+                    <div>
+                      <p className="font-semibold text-white">Layar Kunci Tetap Berputar</p>
+                      <p className="text-white/60 mt-0.5">
+                        Setelah menekan Play dari notifikasi, lagu akan terus berputar meskipun layar HP dimatikan atau Anda membuka WhatsApp, Instagram, dll.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white/5 rounded-2xl border border-white/10 flex gap-3 items-start">
+                    <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0 font-bold text-xs mt-0.5">
+                      3
+                    </div>
+                    <div>
+                      <p className="font-semibold text-white">Kontrol Penuh Media</p>
+                      <p className="text-white/60 mt-0.5">
+                        Anda dapat menjeda, melanjutkan, dan memutar lagu selanjutnya langsung dari layar kunci HP Anda.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setBackgroundTipModalOpen(false)}
+                  className="w-full py-2.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-white/90 transition-colors"
+                >
+                  Mengerti
+                </button>
               </motion.div>
             </motion.div>
           )}

@@ -130,8 +130,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       // Register MediaSession with lockscreen and notification callbacks
       audioEngine.updateMediaSession(song, {
-        onPlay: () => get().togglePlay(),
-        onPause: () => get().togglePlay(),
+        onPlay: () => {
+          audioEngine.resume();
+          set({ isPlaying: true });
+        },
+        onPause: () => {
+          audioEngine.pause();
+          set({ isPlaying: false });
+        },
         onNext: () => get().nextSong(),
         onPrev: () => get().previousSong(),
         onSeek: (sec: number) => get().seekTo(sec),

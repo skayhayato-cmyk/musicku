@@ -28,52 +28,22 @@ class AudioEngine {
   private targetVolume = 80;
   private targetMuted = false;
   private containerId = 'yt-hidden-audio-player';
-  private carrierAudio: HTMLAudioElement | null = null;
   private audioCtx: AudioContext | null = null;
-  private carrierOscillator: OscillatorNode | null = null;
   private userIntentPlaying = false;
   private wakeLockSentinel: any = null;
-  private backgroundWatchdog: ReturnType<typeof setInterval> | null = null;
   private lastPositionStateUpdate = 0;
 
   constructor() {
     this.initYouTubeAPI();
-    this.initCarrierAudio();
     this.setupVisibilityListener();
   }
 
-  // Multi-tier continuous audio carrier to keep Android & iOS mobile browser media service alive
-  private initCarrierAudio() {
-    if (typeof window === 'undefined') return;
-    try {
-      // 1. HTMLAudioElement with continuous synthesized loop
-      const silentWav =
-        'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-      this.carrierAudio = new Audio(silentWav);
-      this.carrierAudio.loop = true;
-      this.carrierAudio.volume = 0.001; // Inaudible, but registers foreground AudioTrack in Android OS
-      this.carrierAudio.setAttribute('playsinline', 'true');
-      this.carrierAudio.setAttribute('preload', 'auto');
-    } catch {
-      // ignore
-    }
-  }
-
+  // AudioContext oscillator carrier to help retain Android audio focus
   private startCarrier() {
     try {
-      // Start or resume Web Audio context
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
       if (AudioContextClass && !this.audioCtx) {
         this.audioCtx = new AudioContextClass();
-        // Create an inaudible sub-bass carrier (18Hz at 0.00005 gain) to keep the OS audio pipeline open
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
-        osc.frequency.value = 18;
-        gain.gain.value = 0.00005;
-        osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
-        osc.start();
-        this.carrierOscillator = osc;
       }
       if (this.audioCtx && this.audioCtx.state === 'suspended') {
         this.audioCtx.resume().catch(() => {});
@@ -81,17 +51,10 @@ class AudioEngine {
     } catch {
       // ignore
     }
-
-    try {
-      this.carrierAudio?.play().catch(() => {});
-    } catch {
-      // ignore
-    }
   }
 
   private stopCarrier() {
     try {
-      this.carrierAudio?.pause();
       if (this.audioCtx && this.audioCtx.state === 'running') {
         this.audioCtx.suspend().catch(() => {});
       }
@@ -100,74 +63,43 @@ class AudioEngine {
     }
   }
 
-  // Handle Chrome mobile backgrounding, screen off (HP mati), and return from Chrome
+  // Handle Chrome mobile backgrounding, screen off (HP mati), and return to PWA
   private setupVisibilityListener() {
     if (typeof document === 'undefined') return;
 
     const handleReturnToForeground = () => {
-      this.stopBackgroundWatchdog();
       if (this.userIntentPlaying) {
-        // 1. Re-assert audio carrier
         this.startCarrier();
-
-        // 2. Wake lock re-request (as screen is turned back on)
         this.requestWakeLock();
 
-        // 3. Verify YouTube player hasn't been paused by Chrome's battery saver
-        if (this.ytPlayer) {
+        // Check if YouTube player was paused when app was in background
+        if (this.ytPlayer && typeof this.ytPlayer.getPlayerState === 'function') {
           try {
-            if (typeof this.ytPlayer.getPlayerState === 'function') {
-              const state = this.ytPlayer.getPlayerState();
-              if (state !== 1 && typeof this.ytPlayer.playVideo === 'function') {
-                this.ytPlayer.playVideo();
-              }
+            const state = this.ytPlayer.getPlayerState();
+            // If paused (2) or cued (5) while user intended to play, resume smoothly
+            if (state !== 1 && typeof this.ytPlayer.playVideo === 'function') {
+              this.ytPlayer.playVideo();
             }
           } catch {
             // ignore
           }
         }
 
-        // 4. Restart UI ticker and notify listeners immediately so progress & lyrics catch up seamlessly
         this.startTicker();
         this.notify();
       }
     };
 
-    const handleEnterBackground = () => {
-      if (this.userIntentPlaying) {
-        // User locked the screen or switched away from Chrome (e.g. to WhatsApp or home screen)
-        this.startCarrier();
-        if (this.ytPlayer && typeof this.ytPlayer.playVideo === 'function') {
-          try {
-            this.ytPlayer.playVideo();
-          } catch {}
-        }
-        this.startBackgroundWatchdog();
-      }
-    };
-
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        handleEnterBackground();
-      } else {
-        handleReturnToForeground();
-      }
-    });
-
-    // Window focus / blur (tab switching or returning to Chrome)
-    window.addEventListener('focus', () => {
       if (!document.hidden) {
         handleReturnToForeground();
       }
     });
 
-    // Page Lifecycle API: freeze / resume (mobile Chrome freezes background tabs)
-    document.addEventListener('freeze', () => {
-      handleEnterBackground();
-    });
-
-    document.addEventListener('resume', () => {
-      handleReturnToForeground();
+    window.addEventListener('focus', () => {
+      if (!document.hidden) {
+        handleReturnToForeground();
+      }
     });
 
     window.addEventListener('pageshow', () => {
@@ -175,44 +107,6 @@ class AudioEngine {
         handleReturnToForeground();
       }
     });
-
-    window.addEventListener('pagehide', () => {
-      if (this.userIntentPlaying && this.ytPlayer) {
-        try {
-          this.ytPlayer.playVideo();
-        } catch {}
-      }
-    });
-  }
-
-  // Periodically re-asserts playback while the tab is hidden or phone screen is off.
-  private startBackgroundWatchdog() {
-    if (this.backgroundWatchdog || typeof document === 'undefined') return;
-    this.backgroundWatchdog = setInterval(() => {
-      if (!document.hidden || !this.userIntentPlaying) {
-        this.stopBackgroundWatchdog();
-        return;
-      }
-      try {
-        this.startCarrier();
-        if (this.ytPlayer && typeof this.ytPlayer.getPlayerState === 'function') {
-          const state = this.ytPlayer.getPlayerState();
-          // State: 1 = playing. If state is 2 (paused) or -1/3 while user intended to play in background
-          if (state !== 1 && typeof this.ytPlayer.playVideo === 'function') {
-            this.ytPlayer.playVideo();
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }, 2500);
-  }
-
-  private stopBackgroundWatchdog() {
-    if (this.backgroundWatchdog) {
-      clearInterval(this.backgroundWatchdog);
-      this.backgroundWatchdog = null;
-    }
   }
 
   private async requestWakeLock() {
@@ -220,7 +114,7 @@ class AudioEngine {
       try {
         this.wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
       } catch {
-        // WakeLock request rejected or not supported on this platform
+        // WakeLock request rejected or not supported
       }
     }
   }
@@ -334,23 +228,23 @@ class AudioEngine {
     if (!container) {
       container = document.createElement('div');
       container.id = this.containerId;
-      // Position offscreen with 240px to satisfy browser background playback & prevent media power throttling
+      // Position offscreen with 160x90 and positive zIndex so Chrome treats media as active for lockscreen controls
       container.style.position = 'fixed';
-      container.style.bottom = '0px';
-      container.style.right = '0px';
-      container.style.width = '240px';
-      container.style.height = '240px';
-      container.style.opacity = '0.01';
+      container.style.bottom = '80px';
+      container.style.right = '4px';
+      container.style.width = '160px';
+      container.style.height = '90px';
+      container.style.opacity = '0.05';
       container.style.pointerEvents = 'none';
       container.style.overflow = 'hidden';
-      container.style.zIndex = '-1';
+      container.style.zIndex = '1';
       document.body.appendChild(container);
     }
 
     try {
       this.ytPlayer = new window.YT.Player(this.containerId, {
-        height: '240',
-        width: '240',
+        height: '90',
+        width: '160',
         playerVars: {
           autoplay: 1,
           controls: 0,
@@ -376,7 +270,9 @@ class AudioEngine {
               this.userIntentPlaying = false;
               this.stopCarrier();
               this.releaseWakeLock();
-              this.stopBackgroundWatchdog();
+              if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'none';
+              }
               this.notifyEnded();
             } else if (event.data === 1) {
               this.userIntentPlaying = true;
@@ -386,21 +282,15 @@ class AudioEngine {
                 navigator.mediaSession.playbackState = 'playing';
               }
               this.startTicker();
+              this.notify();
             } else if (event.data === 2) {
-              // If paused while document is hidden and user intended to play (e.g. user minimized or switched away from Chrome)
-              if (typeof document !== 'undefined' && document.hidden && this.userIntentPlaying) {
-                setTimeout(() => {
-                  if (this.userIntentPlaying && this.ytPlayer && typeof this.ytPlayer.playVideo === 'function') {
-                    try {
-                      this.ytPlayer.playVideo();
-                      this.startCarrier();
-                    } catch {}
-                  }
-                }, 80);
-              } else {
-                this.stopTicker();
-                this.notify();
+              this.stopTicker();
+              if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'paused';
               }
+              this.notify();
+            } else if (event.data === 3) {
+              this.notify();
             }
           },
           onError: (event: { data: number }) => {
@@ -419,9 +309,6 @@ class AudioEngine {
     this.userIntentPlaying = true;
     this.startCarrier();
     this.requestWakeLock();
-    if (typeof document !== 'undefined' && document.hidden) {
-      this.startBackgroundWatchdog();
-    }
 
     if (this.isYTReady && this.ytPlayer && typeof this.ytPlayer.loadVideoById === 'function') {
       try {
@@ -441,7 +328,6 @@ class AudioEngine {
     this.userIntentPlaying = false;
     this.stopCarrier();
     this.releaseWakeLock();
-    this.stopBackgroundWatchdog();
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'paused';
     }
@@ -461,9 +347,6 @@ class AudioEngine {
     this.userIntentPlaying = true;
     this.startCarrier();
     this.requestWakeLock();
-    if (typeof document !== 'undefined' && document.hidden) {
-      this.startBackgroundWatchdog();
-    }
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'playing';
     }

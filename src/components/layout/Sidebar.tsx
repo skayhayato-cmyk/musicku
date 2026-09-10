@@ -27,19 +27,19 @@ export const Sidebar: React.FC = () => {
       id="app-sidebar"
       className="hidden md:flex flex-col w-60 lg:w-64 ios-glass border-r border-white/10 h-full p-4 select-none shrink-0"
     >
-      {/* Brand Logo: nexamusic (Spotify-inspired) */}
+      {/* Brand Logo: NEXA MUSIC */}
       <div
         onClick={() => navigate('home')}
         className="flex items-center gap-3 px-3 py-3 mb-4 cursor-pointer group"
       >
-        <div className="w-10 h-10 rounded-2xl bg-black border border-[#1db954]/40 flex items-center justify-center text-[#1db954] shadow-lg shadow-[#1db954]/15 group-hover:scale-105 transition-transform overflow-hidden p-1.5">
-          <img src="/icon.svg" alt="nexamusic logo" className="w-full h-full object-contain" />
+        <div className="w-10 h-10 rounded-2xl bg-[#181818] border border-white/20 flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform overflow-hidden p-1">
+          <img src="/logo.png" alt="NEXA MUSIC logo" className="w-full h-full object-contain" />
         </div>
         <div>
           <span className="font-black text-lg text-white tracking-tight flex items-center gap-1.5">
-            nexamusic
+            NEXA MUSIC
           </span>
-          <span className="text-[10px] text-[#1db954] font-bold tracking-wider uppercase block -mt-0.5">
+          <span className="text-[10px] text-emerald-400 font-bold tracking-wider uppercase block -mt-0.5">
             PWA Streaming
           </span>
         </div>
