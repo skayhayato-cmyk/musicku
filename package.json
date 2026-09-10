@@ -24,6 +24,7 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^6.2.3",
+    "youtubei.js": "^18.0.0",
     "ytmusic-api": "^5.3.1",
     "zustand": "^5.0.15"
   },
