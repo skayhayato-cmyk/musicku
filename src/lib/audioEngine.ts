@@ -17,6 +17,66 @@ declare global {
   }
 }
 
+/**
+ * Generate a valid 1-second 8kHz mono silent PCM WAV data URI.
+ * This provides an active audio frame stream to the native HTMLAudioElement,
+ * ensuring the mobile OS (Android/iOS) recognizes the PWA as an active media playback
+ * session and does NOT suspend audio or kill lockscreen controls when minimized or screen is locked.
+ */
+function generateSilentWavDataUri(): string {
+  const sampleRate = 8000;
+  const numChannels = 1;
+  const bitsPerSample = 8;
+  const dataSize = 8000; // 1 second of silence
+  const totalSize = 44 + dataSize;
+  const u8 = new Uint8Array(totalSize);
+
+  // "RIFF"
+  u8[0] = 0x52; u8[1] = 0x49; u8[2] = 0x46; u8[3] = 0x46;
+  const fileSize = totalSize - 8;
+  u8[4] = fileSize & 0xff;
+  u8[5] = (fileSize >> 8) & 0xff;
+  u8[6] = (fileSize >> 16) & 0xff;
+  u8[7] = (fileSize >> 24) & 0xff;
+
+  // "WAVE"
+  u8[8] = 0x57; u8[9] = 0x41; u8[10] = 0x56; u8[11] = 0x45;
+  // "fmt "
+  u8[12] = 0x66; u8[13] = 0x6d; u8[14] = 0x74; u8[15] = 0x20;
+  // Subchunk1Size = 16
+  u8[16] = 16; u8[17] = 0; u8[18] = 0; u8[19] = 0;
+  // AudioFormat = 1 (PCM)
+  u8[20] = 1; u8[21] = 0;
+  // NumChannels = 1
+  u8[22] = 1; u8[23] = 0;
+  // SampleRate = 8000
+  u8[24] = 0x40; u8[25] = 0x1f; u8[26] = 0; u8[27] = 0;
+  // ByteRate = 8000
+  u8[28] = 0x40; u8[29] = 0x1f; u8[30] = 0; u8[31] = 0;
+  // BlockAlign = 1
+  u8[32] = 1; u8[33] = 0;
+  // BitsPerSample = 8
+  u8[34] = 8; u8[35] = 0;
+  // "data"
+  u8[36] = 0x64; u8[37] = 0x61; u8[38] = 0x74; u8[39] = 0x61;
+  // Subchunk2Size = 8000
+  u8[40] = dataSize & 0xff;
+  u8[41] = (dataSize >> 8) & 0xff;
+  u8[42] = (dataSize >> 16) & 0xff;
+  u8[43] = (dataSize >> 24) & 0xff;
+
+  // 8-bit PCM silence is 128 (0x80)
+  for (let i = 44; i < totalSize; i++) {
+    u8[i] = 128;
+  }
+
+  let binary = '';
+  for (let i = 0; i < totalSize; i++) {
+    binary += String.fromCharCode(u8[i]);
+  }
+  return 'data:audio/wav;base64,' + btoa(binary);
+}
+
 class AudioEngine {
   private ytPlayer: any = null;
   private isYTReady = false;
@@ -30,15 +90,122 @@ class AudioEngine {
   private containerId = 'yt-hidden-audio-player';
   private audioCtx: AudioContext | null = null;
   private userIntentPlaying = false;
+  private isManualPause = false;
   private wakeLockSentinel: any = null;
   private lastPositionStateUpdate = 0;
+  private nativeAudio: HTMLAudioElement | null = null;
+  private silentWavUri: string = '';
+  private autoResumeTimers: number[] = [];
+  private mediaSessionCallbacks: {
+    onPlay?: () => void;
+    onPause?: () => void;
+    onNext?: () => void;
+    onPrev?: () => void;
+    onSeek?: (sec: number) => void;
+  } | null = null;
 
   constructor() {
-    this.initYouTubeAPI();
-    this.setupVisibilityListener();
+    if (typeof window !== 'undefined') {
+      try {
+        this.silentWavUri = generateSilentWavDataUri();
+      } catch {
+        // Fallback empty if btoa fails
+      }
+      this.initNativeAudio();
+      this.initYouTubeAPI();
+      this.setupVisibilityListener();
+    }
   }
 
-  // AudioContext oscillator carrier to help retain Android audio focus
+  /**
+   * Singleton Native HTML5 Audio Element
+   * Acts as the top-level Audio Anchor and primary MediaSession host for the OS.
+   * Unlike cross-origin iframes, Android/iOS gives first-class media notifications,
+   * background audio focus, and lockscreen controls to top-level HTMLAudioElements.
+   */
+  private initNativeAudio() {
+    if (typeof document === 'undefined') return;
+
+    if (!this.nativeAudio) {
+      let el = document.getElementById('nexa-native-audio-anchor') as HTMLAudioElement;
+      if (!el) {
+        el = document.createElement('audio');
+        el.id = 'nexa-native-audio-anchor';
+        el.setAttribute('playsinline', 'true');
+        el.setAttribute('webkit-playsinline', 'true');
+        el.setAttribute('x-webkit-airplay', 'allow');
+        el.preload = 'auto';
+        el.loop = true;
+        if (this.silentWavUri) {
+          el.src = this.silentWavUri;
+        }
+        // Very low gain so it produces audio frames for the OS without audible noise
+        el.volume = 0.001;
+        el.style.position = 'fixed';
+        el.style.width = '1px';
+        el.style.height = '1px';
+        el.style.opacity = '0.01';
+        el.style.pointerEvents = 'none';
+        el.style.zIndex = '-9999';
+        document.body.appendChild(el);
+      }
+      this.nativeAudio = el;
+
+      // Auto-recovery listeners on native audio element:
+      // When audio is interrupted by WhatsApp notification, phone call, or transient focus loss
+      this.nativeAudio.addEventListener('pause', () => {
+        if (this.userIntentPlaying && !this.isManualPause) {
+          this.scheduleAutoResume();
+        }
+      });
+
+      this.nativeAudio.addEventListener('stalled', () => {
+        if (this.userIntentPlaying && !this.isManualPause) {
+          this.scheduleAutoResume();
+        }
+      });
+
+      this.nativeAudio.addEventListener('suspend', () => {
+        if (this.userIntentPlaying && !this.isManualPause && this.nativeAudio?.paused) {
+          this.scheduleAutoResume();
+        }
+      });
+
+      this.nativeAudio.addEventListener('ended', () => {
+        // If native audio looped or ended, keep it looping
+        if (this.userIntentPlaying && !this.isManualPause) {
+          this.nativeAudio?.play().catch(() => {});
+        }
+      });
+    }
+  }
+
+  private startNativeAudio() {
+    this.initNativeAudio();
+    if (this.nativeAudio) {
+      try {
+        if (this.nativeAudio.paused) {
+          this.nativeAudio.play().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private pauseNativeAudio() {
+    if (this.nativeAudio) {
+      try {
+        this.nativeAudio.pause();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * AudioContext oscillator carrier to help retain Android audio focus
+   */
   private startCarrier() {
     try {
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -63,58 +230,120 @@ class AudioEngine {
     }
   }
 
-  // Handle Chrome mobile backgrounding, screen off (HP mati), and return to PWA
+  /**
+   * Automatic Interruption Recovery:
+   * When Android receives a notification sound (WhatsApp, Telegram, SMS, etc.)
+   * or switches to background/screen lock, the system momentarily steals audio focus.
+   * This scheduler attempts progressive recovery so playback continues without user intervention.
+   */
+  private scheduleAutoResume() {
+    if (!this.userIntentPlaying || this.isManualPause) return;
+    this.clearAutoResumeTimers();
+
+    // Progressive retry ladder: 60ms, 250ms, 650ms, 1400ms, 2800ms
+    const delays = [60, 250, 650, 1400, 2800];
+    delays.forEach((delay) => {
+      const timer = window.setTimeout(() => {
+        if (this.userIntentPlaying && !this.isManualPause) {
+          this.attemptRecovery();
+        }
+      }, delay);
+      this.autoResumeTimers.push(timer);
+    });
+  }
+
+  private clearAutoResumeTimers() {
+    this.autoResumeTimers.forEach((t) => clearTimeout(t));
+    this.autoResumeTimers = [];
+  }
+
+  private attemptRecovery() {
+    if (!this.userIntentPlaying || this.isManualPause) return;
+
+    // 1. Ensure native audio anchor is playing
+    if (this.nativeAudio && this.nativeAudio.paused) {
+      this.nativeAudio.play().catch(() => {});
+    }
+
+    // 2. Ensure YouTube player resumes
+    if (this.ytPlayer && typeof this.ytPlayer.getPlayerState === 'function') {
+      try {
+        const state = this.ytPlayer.getPlayerState();
+        // If not playing (1) and not buffering (3)
+        if (state !== 1 && state !== 3 && typeof this.ytPlayer.playVideo === 'function') {
+          this.ytPlayer.playVideo();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // 3. Keep MediaSession active
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'playing';
+    }
+
+    this.startTicker();
+  }
+
+  /**
+   * Visibility and App Lifecycle Audit:
+   * CRITICAL: NEVER call pause() on visibilitychange, pagehide, blur, or freeze.
+   * Instead, actively maintain and protect the playing state.
+   */
   private setupVisibilityListener() {
     if (typeof document === 'undefined') return;
 
-    const handleReturnToForeground = () => {
-      if (this.userIntentPlaying) {
+    const handleLifecycleCheck = () => {
+      if (this.userIntentPlaying && !this.isManualPause) {
         this.startCarrier();
+        this.startNativeAudio();
         this.requestWakeLock();
-
-        // Check if YouTube player was paused when app was in background
-        if (this.ytPlayer && typeof this.ytPlayer.getPlayerState === 'function') {
-          try {
-            const state = this.ytPlayer.getPlayerState();
-            // If paused (2) or cued (5) while user intended to play, resume smoothly
-            if (state !== 1 && typeof this.ytPlayer.playVideo === 'function') {
-              this.ytPlayer.playVideo();
-            }
-          } catch {
-            // ignore
-          }
-        }
-
-        this.startTicker();
-        this.notify();
+        this.attemptRecovery();
       }
     };
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        handleReturnToForeground();
+      if (document.hidden) {
+        // App went to background / screen turned off:
+        // Do NOT pause! Ensure native audio anchor keeps the audio session alive in Android.
+        if (this.userIntentPlaying && !this.isManualPause) {
+          this.startNativeAudio();
+          // Schedule check in case YouTube player paused due to iframe visibility check
+          this.scheduleAutoResume();
+        }
+      } else {
+        // User returned to foreground
+        handleLifecycleCheck();
       }
     });
 
-    window.addEventListener('focus', () => {
-      if (!document.hidden) {
-        handleReturnToForeground();
+    window.addEventListener('focus', handleLifecycleCheck);
+    window.addEventListener('pageshow', handleLifecycleCheck);
+
+    // Audio focus recovery on window blur / freeze
+    window.addEventListener('blur', () => {
+      if (this.userIntentPlaying && !this.isManualPause) {
+        this.scheduleAutoResume();
       }
     });
 
-    window.addEventListener('pageshow', () => {
-      if (!document.hidden) {
-        handleReturnToForeground();
-      }
-    });
+    if ('onfreeze' in document) {
+      (document as any).addEventListener('resume', handleLifecycleCheck);
+    }
   }
 
   private async requestWakeLock() {
     if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
       try {
-        this.wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
+        if (!this.wakeLockSentinel) {
+          this.wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
+          this.wakeLockSentinel.addEventListener('release', () => {
+            this.wakeLockSentinel = null;
+          });
+        }
       } catch {
-        // WakeLock request rejected or not supported
+        // WakeLock request rejected or not supported on this device
       }
     }
   }
@@ -124,10 +353,17 @@ class AudioEngine {
       try {
         this.wakeLockSentinel.release();
         this.wakeLockSentinel = null;
-      } catch {}
+      } catch {
+        // ignore
+      }
     }
   }
 
+  /**
+   * Complete MediaSession API Implementation
+   * Registers metadata (title, artist, album, multi-size artwork)
+   * and action handlers (play, pause, previoustrack, nexttrack, seekto, seekforward, seekbackward, stop).
+   */
   public updateMediaSession(
     song: Song,
     callbacks?: {
@@ -138,63 +374,81 @@ class AudioEngine {
       onSeek?: (sec: number) => void;
     }
   ) {
+    if (callbacks) {
+      this.mediaSessionCallbacks = callbacks;
+    }
+
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
 
     try {
       const coverUrl =
         song.thumbnails?.[song.thumbnails.length - 1]?.url ||
         song.thumbnails?.[0]?.url ||
-        '';
+        '/pwa-512x512.png';
+
+      const artworkList: MediaImage[] = [
+        { src: coverUrl, sizes: '96x96', type: 'image/jpeg' },
+        { src: coverUrl, sizes: '128x128', type: 'image/jpeg' },
+        { src: coverUrl, sizes: '192x192', type: 'image/jpeg' },
+        { src: coverUrl, sizes: '256x256', type: 'image/jpeg' },
+        { src: coverUrl, sizes: '384x384', type: 'image/jpeg' },
+        { src: coverUrl, sizes: '512x512', type: 'image/jpeg' },
+        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+      ];
 
       navigator.mediaSession.metadata = new MediaMetadata({
         title: song.name,
-        artist: song.artist?.name || 'nexamusic',
-        album: song.album?.name || 'nexamusic',
-        artwork: coverUrl
-          ? [
-              { src: coverUrl, sizes: '96x96', type: 'image/jpeg' },
-              { src: coverUrl, sizes: '128x128', type: 'image/jpeg' },
-              { src: coverUrl, sizes: '192x192', type: 'image/jpeg' },
-              { src: coverUrl, sizes: '256x256', type: 'image/jpeg' },
-              { src: coverUrl, sizes: '512x512', type: 'image/jpeg' },
-            ]
-          : [],
+        artist: song.artist?.name || 'NEXA MUSIC',
+        album: song.album?.name || 'NEXA MUSIC',
+        artwork: artworkList,
       });
 
-      navigator.mediaSession.playbackState = 'playing';
+      navigator.mediaSession.playbackState = this.userIntentPlaying ? 'playing' : 'paused';
 
-      if (callbacks) {
-        if (callbacks.onPlay) {
-          navigator.mediaSession.setActionHandler('play', () => callbacks.onPlay?.());
-        }
-        if (callbacks.onPause) {
-          navigator.mediaSession.setActionHandler('pause', () => callbacks.onPause?.());
-        }
-        if (callbacks.onNext) {
-          navigator.mediaSession.setActionHandler('nexttrack', () => callbacks.onNext?.());
-        }
-        if (callbacks.onPrev) {
-          navigator.mediaSession.setActionHandler('previoustrack', () => callbacks.onPrev?.());
-        }
-        if (callbacks.onSeek) {
-          navigator.mediaSession.setActionHandler('seekto', (details) => {
-            if (details.seekTime !== undefined) {
-              callbacks.onSeek?.(details.seekTime);
-            }
-          });
-        }
-        navigator.mediaSession.setActionHandler('seekbackward', () => {
-          this.seek(Math.max(0, this.getCurrentTime() - 10));
+      const cb = this.mediaSessionCallbacks;
+      if (cb) {
+        navigator.mediaSession.setActionHandler('play', () => {
+          if (cb.onPlay) cb.onPlay();
+          else this.resume();
         });
-        navigator.mediaSession.setActionHandler('seekforward', () => {
-          this.seek(this.getCurrentTime() + 10);
+
+        navigator.mediaSession.setActionHandler('pause', () => {
+          if (cb.onPause) cb.onPause();
+          else this.pause();
         });
+
+        navigator.mediaSession.setActionHandler('nexttrack', () => {
+          cb.onNext?.();
+        });
+
+        navigator.mediaSession.setActionHandler('previoustrack', () => {
+          cb.onPrev?.();
+        });
+
+        navigator.mediaSession.setActionHandler('seekto', (details) => {
+          if (details.seekTime !== undefined) {
+            if (cb.onSeek) cb.onSeek(details.seekTime);
+            else this.seek(details.seekTime);
+          }
+        });
+
+        navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+          const skipTime = details?.seekOffset || 10;
+          this.seek(Math.max(0, this.getCurrentTime() - skipTime));
+        });
+
+        navigator.mediaSession.setActionHandler('seekforward', (details) => {
+          const skipTime = details?.seekOffset || 10;
+          this.seek(Math.min(this.getDuration(), this.getCurrentTime() + skipTime));
+        });
+
         navigator.mediaSession.setActionHandler('stop', () => {
-          callbacks.onPause ? callbacks.onPause() : this.pause();
+          if (cb.onPause) cb.onPause();
+          else this.pause();
         });
       }
     } catch (e) {
-      console.warn('MediaSession setup warning:', e);
+      console.warn('[AudioEngine] MediaSession setup warning:', e);
     }
   }
 
@@ -228,23 +482,24 @@ class AudioEngine {
     if (!container) {
       container = document.createElement('div');
       container.id = this.containerId;
-      // Position offscreen with 160x90 and positive zIndex so Chrome treats media as active for lockscreen controls
+      // Position with valid layout geometry so mobile Chrome renders and does not freeze it,
+      // but keep it subtle and unobtrusive behind interactive UI
       container.style.position = 'fixed';
-      container.style.bottom = '80px';
-      container.style.right = '4px';
-      container.style.width = '160px';
-      container.style.height = '90px';
-      container.style.opacity = '0.05';
+      container.style.bottom = '0px';
+      container.style.right = '0px';
+      container.style.width = '200px';
+      container.style.height = '120px';
+      container.style.opacity = '0.01';
       container.style.pointerEvents = 'none';
       container.style.overflow = 'hidden';
-      container.style.zIndex = '1';
+      container.style.zIndex = '-10';
       document.body.appendChild(container);
     }
 
     try {
       this.ytPlayer = new window.YT.Player(this.containerId, {
-        height: '90',
-        width: '160',
+        height: '120',
+        width: '200',
         playerVars: {
           autoplay: 1,
           controls: 0,
@@ -260,23 +515,30 @@ class AudioEngine {
             this.isYTReady = true;
             this.ytPlayer.setVolume(this.targetVolume);
             if (this.targetMuted) this.ytPlayer.mute();
-            if (this.currentSong) {
+            if (this.currentSong && this.userIntentPlaying) {
               this.ytPlayer.loadVideoById(this.currentSong.videoId);
             }
           },
           onStateChange: (event: { data: number }) => {
             // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 video cued
             if (event.data === 0) {
+              // Real track ended
               this.userIntentPlaying = false;
+              this.isManualPause = true;
               this.stopCarrier();
+              this.pauseNativeAudio();
               this.releaseWakeLock();
               if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
                 navigator.mediaSession.playbackState = 'none';
               }
               this.notifyEnded();
             } else if (event.data === 1) {
+              // Playing
               this.userIntentPlaying = true;
+              this.isManualPause = false;
+              this.clearAutoResumeTimers();
               this.startCarrier();
+              this.startNativeAudio();
               this.requestWakeLock();
               if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
                 navigator.mediaSession.playbackState = 'playing';
@@ -284,12 +546,21 @@ class AudioEngine {
               this.startTicker();
               this.notify();
             } else if (event.data === 2) {
-              this.stopTicker();
-              if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-                navigator.mediaSession.playbackState = 'paused';
+              // Paused
+              if (this.userIntentPlaying && !this.isManualPause) {
+                // UNINTENDED PAUSE (e.g. WhatsApp notification chime, screen locked, OS backgrounding)
+                // Do NOT set isPlaying = false! Keep MediaSession alive and trigger auto-resume!
+                this.scheduleAutoResume();
+              } else if (this.isManualPause) {
+                // Manual user pause
+                this.stopTicker();
+                if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+                  navigator.mediaSession.playbackState = 'paused';
+                }
+                this.notify();
               }
-              this.notify();
             } else if (event.data === 3) {
+              // Buffering
               this.notify();
             }
           },
@@ -307,7 +578,10 @@ class AudioEngine {
   public playSong(song: Song) {
     this.currentSong = song;
     this.userIntentPlaying = true;
+    this.isManualPause = false;
+    this.clearAutoResumeTimers();
     this.startCarrier();
+    this.startNativeAudio();
     this.requestWakeLock();
 
     if (this.isYTReady && this.ytPlayer && typeof this.ytPlayer.loadVideoById === 'function') {
@@ -319,15 +593,18 @@ class AudioEngine {
         console.error('Error loading video:', err);
       }
     } else {
-      // API not ready yet; wait or re-init
       this.initYouTubeAPI();
     }
   }
 
   public pause() {
     this.userIntentPlaying = false;
+    this.isManualPause = true;
+    this.clearAutoResumeTimers();
     this.stopCarrier();
+    this.pauseNativeAudio();
     this.releaseWakeLock();
+
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'paused';
     }
@@ -345,8 +622,12 @@ class AudioEngine {
 
   public resume() {
     this.userIntentPlaying = true;
+    this.isManualPause = false;
+    this.clearAutoResumeTimers();
     this.startCarrier();
+    this.startNativeAudio();
     this.requestWakeLock();
+
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'playing';
     }
@@ -422,6 +703,11 @@ class AudioEngine {
   }
 
   public isPlayingState(): boolean {
+    // If the user intended to play and did NOT pause manually,
+    // consider it playing even during momentary transient interruptions/auto-resumes
+    if (this.userIntentPlaying && !this.isManualPause) {
+      return true;
+    }
     if (this.ytPlayer && typeof this.ytPlayer.getPlayerState === 'function') {
       try {
         return this.ytPlayer.getPlayerState() === 1; // 1 = playing
@@ -436,7 +722,7 @@ class AudioEngine {
     if (this.ticker) clearInterval(this.ticker);
     this.ticker = setInterval(() => {
       this.notify();
-    }, 80);
+    }, 100);
     this.notify();
   }
 
@@ -510,3 +796,4 @@ class AudioEngine {
 }
 
 export const audioEngine = new AudioEngine();
+
