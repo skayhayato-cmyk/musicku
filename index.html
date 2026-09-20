@@ -10,7 +10,42 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
 
-    <!-- PWA -->
+    <!-- PWA Background Audio Playback Protection -->
+    <script>
+      (function() {
+        try {
+          var realHidden = false;
+          var realVis = 'visible';
+          window.addEventListener('visibilitychange', function(e) {
+            realHidden = document.hidden;
+            realVis = document.visibilityState;
+          }, true);
+
+          Object.defineProperty(document, '__realHidden', {
+            get: function() { return realHidden; },
+            configurable: true
+          });
+
+          // Prevent YouTube iframe embed and third-party scripts from detecting backgrounding
+          Object.defineProperty(document, 'hidden', {
+            get: function() { return false; },
+            configurable: true
+          });
+          Object.defineProperty(document, 'visibilityState', {
+            get: function() { return 'visible'; },
+            configurable: true
+          });
+          Object.defineProperty(document, 'webkitHidden', {
+            get: function() { return false; },
+            configurable: true
+          });
+          Object.defineProperty(document, 'webkitVisibilityState', {
+            get: function() { return 'visible'; },
+            configurable: true
+          });
+        } catch (e) {}
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#121212" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />

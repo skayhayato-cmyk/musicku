@@ -70,6 +70,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
   });
 
+  audioEngine.onError((err) => {
+    console.warn('[PlayerStore] Audio playback error:', err);
+    const { isPlaying, nextSong } = get();
+    if (isPlaying) {
+      setTimeout(() => {
+        nextSong();
+      }, 1000);
+    }
+  });
+
   return {
     currentSong: null,
     isPlaying: false,
