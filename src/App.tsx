@@ -11,6 +11,7 @@ import { LyricsSideDrawer } from './components/player/LyricsSideDrawer';
 import { ToastContainer } from './components/ui/Toast';
 import { CreatePlaylistModal, AddToPlaylistModal } from './components/ui/Modal';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
+import { AutoplayBanner } from './components/ui/AutoplayBanner';
 import { Home } from './pages/Home';
 import { Search } from './pages/Search';
 import { Library } from './pages/Library';
@@ -172,6 +173,7 @@ export default function App() {
       <AddToPlaylistModal />
       <ToastContainer />
       <OfflineIndicator />
+      <AutoplayBanner />
     </div>
   );
 }

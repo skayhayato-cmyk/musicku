@@ -1,11 +1,8 @@
 // Server-side High Accuracy Lyrics Resolution Engine
-// Resolves synchronized (.lrc) and plain lyrics for global and Indonesian tracks
+// Resolves synchronized (.lrc) and plain lyrics for global, Western, Indonesian, and Asian tracks
 
 import { Client as LrcLibClient } from 'lrclib-api';
 
-// Shared lrclib-api client used for exact-match lookups (/api/get equivalent).
-// The fuzzy multi-candidate search fallback below still talks to LRCLIB's
-// /api/search endpoint directly, since that isn't exposed by the package.
 const lrclibClient = new LrcLibClient();
 
 export interface LyricsResolutionResult {
@@ -13,11 +10,11 @@ export interface LyricsResolutionResult {
   syncedLyrics: string | null;
   trackName?: string;
   artistName?: string;
-  source: 'genius' | 'lrclib_exact' | 'lrclib_search' | 'netease' | 'ytmusic' | 'none';
+  source: 'lrclib_exact' | 'lrclib_search' | 'netease' | 'jiosaavn' | 'genius' | 'lyrist' | 'ytmusic' | 'none';
 }
 
 /**
- * Clean YouTube video titles and channel names to extract accurate track and artist names
+ * Clean YouTube titles, channel names, and artist tags to extract precise track and artist names
  */
 export function cleanMetadata(rawTitle: string, rawArtist: string): {
   cleanTitle: string;
@@ -27,10 +24,15 @@ export function cleanMetadata(rawTitle: string, rawArtist: string): {
   let title = (rawTitle || '').trim();
   let artist = (rawArtist || '').trim();
 
-  // Strip YouTube "- Topic" channel suffix
-  artist = artist.replace(/\s*-\s*topic$/i, '').trim();
+  // Strip YouTube channel noise and suffixes
+  artist = artist
+    .replace(/\s*-\s*topic$/i, '')
+    .replace(/vevo$/i, '')
+    .replace(/\s*official(\s*artist\s*channel)?$/i, '')
+    .replace(/\s*records$/i, '')
+    .trim();
 
-  // Check if title has "Artist - Title" format (common on YouTube)
+  // Check if title has "Artist - Title" format common in YouTube uploads
   let extractedArtist = '';
   let extractedTitle = title;
   if (title.includes(' - ')) {
@@ -41,9 +43,9 @@ export function cleanMetadata(rawTitle: string, rawArtist: string): {
     }
   }
 
-  // Regex to remove common YouTube title clutter
+  // Regex to remove common video/audio suffixes
   const clutterRegex =
-    /\b(official\s*(music\s*)?video|official\s*audio|official\s*lyric\s*video|lyric\s*video|lyrics|audio|mv|visualizer|remastered|hd|4k|video clip|clip officiel|video klip)\b/gi;
+    /\b(official\s*(music\s*)?video|official\s*audio|official\s*lyric\s*video|lyric\s*video|lyrics|audio|mv|visualizer|remastered|remaster|hd|4k|video clip|clip officiel|video klip|full audio|hq|live|acoustic|karaoke version)\b/gi;
 
   const sanitize = (text: string): string => {
     return text
@@ -56,7 +58,7 @@ export function cleanMetadata(rawTitle: string, rawArtist: string): {
   };
 
   const cleanTitle = sanitize(extractedTitle) || sanitize(title) || title;
-  const cleanArtist = sanitize(extractedArtist) || sanitize(artist) || artist;
+  const cleanArtist = sanitize(artist) || sanitize(extractedArtist) || artist;
 
   const candidates: Array<{ title: string; artist: string }> = [];
 
@@ -65,7 +67,7 @@ export function cleanMetadata(rawTitle: string, rawArtist: string): {
     candidates.push({ title: cleanTitle, artist: cleanArtist });
   }
 
-  // Candidate 2: If title was "Artist - Song", also try extracted pair
+  // Candidate 2: If title was "Artist - Song", try extracted pair
   if (extractedArtist && extractedTitle) {
     const sTitle = sanitize(extractedTitle);
     const sArtist = sanitize(extractedArtist);
@@ -99,7 +101,7 @@ interface LrcLibTrack {
 }
 
 /**
- * Fetch lyrics from LRCLIB with multi-step fallback & fuzzy ranking
+ * Fetch lyrics from LRCLIB with exact match and multi-candidate fuzzy fallback
  */
 export async function fetchLyricsFromLrcLib(
   title: string,
@@ -108,7 +110,7 @@ export async function fetchLyricsFromLrcLib(
 ): Promise<LyricsResolutionResult | null> {
   const { cleanTitle, cleanArtist, candidates } = cleanMetadata(title, artist);
 
-  const LRCLIB_USER_AGENT = 'NexaMusic/1.0 (self-hosted lyrics lookup)';
+  const LRCLIB_USER_AGENT = 'NexaMusic/1.0 (lyrics lookup engine)';
   const lrclibFetch = (url: string, timeoutMs: number) =>
     fetch(url, {
       headers: {
@@ -137,7 +139,6 @@ export async function fetchLyricsFromLrcLib(
           query.duration = Math.round(targetDuration);
         }
 
-        // lrclib-api's Client wraps LRCLIB's /api/get exact-match lookup.
         const data: LrcLibTrack | null | undefined = await lrclibClient.findLyrics(query);
 
         if (data && (data.syncedLyrics || data.plainLyrics)) {
@@ -150,20 +151,20 @@ export async function fetchLyricsFromLrcLib(
           };
         }
       } catch (err: unknown) {
-        const status = (err as { response?: { status?: number }; status?: number })?.response?.status
-          ?? (err as { status?: number })?.status;
+        const status =
+          (err as { response?: { status?: number }; status?: number })?.response?.status ??
+          (err as { status?: number })?.status;
         if (status === 429) {
           rateLimited = true;
-          console.warn('[LRCLIB] Rate limited (get) via lrclib-api client');
           break;
         }
-        // not found / network / timeout error, try next attempt/candidate
       }
     }
   }
 
   if (rateLimited) return null;
 
+  // Multi-candidate search
   const structuredQueries: Array<{ track_name: string; artist_name?: string }> = [];
   for (const cand of candidates) {
     if (!cand.title) continue;
@@ -183,11 +184,9 @@ export async function fetchLyricsFromLrcLib(
       let searchUrl = `https://lrclib.net/api/search?track_name=${encodeURIComponent(sq.track_name)}`;
       if (sq.artist_name) searchUrl += `&artist_name=${encodeURIComponent(sq.artist_name)}`;
 
-      const res = await lrclibFetch(searchUrl, 4000);
-
+      const res = await lrclibFetch(searchUrl, 3500);
       if (res.status === 429) {
         rateLimited = true;
-        console.warn(`[LRCLIB] Rate limited (search), retry-after=${res.headers.get('Retry-After') || '?'}s`);
         break;
       }
 
@@ -215,10 +214,8 @@ export async function fetchLyricsFromLrcLib(
     for (const query of freeTextQueries) {
       try {
         const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`;
-        const res = await lrclibFetch(searchUrl, 4000);
-
+        const res = await lrclibFetch(searchUrl, 3500);
         if (res.status === 429) {
-          console.warn(`[LRCLIB] Rate limited (free-text search), retry-after=${res.headers.get('Retry-After') || '?'}s`);
           break;
         }
 
@@ -238,7 +235,7 @@ export async function fetchLyricsFromLrcLib(
           }
         }
       } catch {
-        // give up; caller falls back to ytmusic native lyrics
+        // try next
       }
     }
   }
@@ -247,7 +244,7 @@ export async function fetchLyricsFromLrcLib(
 }
 
 /**
- * Score and pick the best lyrics candidate
+ * Score and rank LRCLIB search candidates
  */
 function rankLyricsResults(
   items: LrcLibTrack[],
@@ -263,7 +260,7 @@ function rankLyricsResults(
     const itemTitle = (item.trackName || item.name || '').toLowerCase();
     const itemArtist = (item.artistName || '').toLowerCase();
 
-    // Synced lyrics are overwhelmingly preferred
+    // Synced lyrics prioritized
     if (item.syncedLyrics && item.syncedLyrics.length > 50) {
       score += 50;
     } else if (item.plainLyrics) {
@@ -280,13 +277,13 @@ function rankLyricsResults(
     // Artist match
     if (normArtist && itemArtist) {
       if (itemArtist === normArtist) {
-        score += 25;
+        score += 30;
       } else if (itemArtist.includes(normArtist) || normArtist.includes(itemArtist)) {
-        score += 15;
+        score += 18;
       }
     }
 
-    // Duration match (within 12 seconds is very likely the exact recording)
+    // Duration match
     if (targetDuration && item.duration) {
       const diff = Math.abs(item.duration - targetDuration);
       if (diff <= 5) score += 20;
@@ -304,18 +301,12 @@ function rankLyricsResults(
 interface NetEaseSong {
   id: number;
   name: string;
-  duration?: number; // ms
+  duration?: number;
   artists?: Array<{ name: string }>;
 }
 
 /**
- * Fallback lyrics source: NetEase Cloud Music.
- *
- * LRCLIB's database skews heavily Western/English. NetEase's catalog and
- * synced-lyric (.lrc) database is much deeper for Asian/Indonesian pop,
- * so it's tried next when LRCLIB comes back empty. Uses NetEase's public
- * legacy JSON endpoints (no auth needed) — the same technique widely used
- * by open-source projects like Binaryify/NeteaseCloudMusicApi.
+ * Synchronized and plain lyrics from NetEase Cloud Music
  */
 export async function fetchLyricsFromNetEase(
   title: string,
@@ -335,14 +326,11 @@ export async function fetchLyricsFromNetEase(
 
   try {
     const query = cleanArtist ? `${cleanTitle} ${cleanArtist}` : cleanTitle;
-    // Note: the `/api/search/get/web` variant now returns AES-encrypted
-    // anti-bot payloads. The legacy `/api/search/get` endpoint (no `/web`)
-    // still returns plain JSON.
     const searchUrl = `https://music.163.com/api/search/get?type=1&s=${encodeURIComponent(
       query
     )}&limit=8&offset=0`;
 
-    const searchRes = await neFetch(searchUrl, 4000);
+    const searchRes = await neFetch(searchUrl, 3500);
     if (!searchRes.ok) return null;
 
     const searchData: { result?: { songs?: NetEaseSong[] } } = await searchRes.json();
@@ -360,7 +348,7 @@ export async function fetchLyricsFromNetEase(
       if (sTitle === normTitle) score += 35;
       else if (sTitle.includes(normTitle) || normTitle.includes(sTitle)) score += 20;
 
-      if (normArtist && sArtists.some((a) => a === normArtist)) score += 25;
+      if (normArtist && sArtists.some((a) => a === normArtist)) score += 30;
       else if (normArtist && sArtists.some((a) => a.includes(normArtist) || normArtist.includes(a)))
         score += 15;
 
@@ -379,10 +367,10 @@ export async function fetchLyricsFromNetEase(
     if (!best?.id) return null;
 
     const lyricUrl = `https://music.163.com/api/song/lyric?id=${best.id}&lv=1&kv=1&tv=-1`;
-    const lyricRes = await neFetch(lyricUrl, 4000);
+    const lyricRes = await neFetch(lyricUrl, 3500);
     if (!lyricRes.ok) return null;
 
-    const lyricData: { lrc?: { lyric?: string } } = await lyricRes.json();
+    const lyricData: { lrc?: { lyric?: string }; klyric?: { lyric?: string } } = await lyricRes.json();
     const lrc = lyricData?.lrc?.lyric;
     if (!lrc || lrc.trim().length < 20) return null;
 
@@ -398,22 +386,149 @@ export async function fetchLyricsFromNetEase(
   }
 }
 
-// ---------------------------------------------------------------------------
-// NexaDev Genius lyrics source
-//
-// Two-step API hosted at api.nexadev.my.id:
-//   1) GET /api/lyric?q=<search text>        -> list of { title, url } Genius hits
-//   2) GET /api/lyric?q=<url-encoded genius url> -> { title, lyric } full page scrape
-//
-// This only returns plain (unsynced) text scraped from Genius, so it never
-// sets syncedLyrics. It's tried first (see handleLyrics in handlers.ts); the
-// LRCLIB/NetEase pipeline above remains as a fallback for songs Genius can't
-// match confidently or for when synced lyrics matter more than coverage.
-// ---------------------------------------------------------------------------
+/**
+ * Fetch lyrics from JioSaavn Lyrics API
+ */
+export async function fetchLyricsFromJioSaavn(
+  title: string,
+  artist: string
+): Promise<LyricsResolutionResult | null> {
+  const { cleanTitle, cleanArtist } = cleanMetadata(title, artist);
+  if (!cleanTitle) return null;
 
+  try {
+    const query = cleanArtist ? `${cleanTitle} ${cleanArtist}` : cleanTitle;
+    const searchUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&n=5&p=1&q=${encodeURIComponent(
+      query
+    )}`;
+
+    const res = await fetch(searchUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      },
+      signal: AbortSignal.timeout(3500),
+    });
+
+    if (!res.ok) return null;
+    const data = await res.json();
+    const results = data.results || [];
+    if (results.length === 0) return null;
+
+    const normTitle = cleanTitle.toLowerCase();
+    const normArtist = cleanArtist.toLowerCase();
+
+    for (const song of results) {
+      const songTitle = (song.title || song.song || '').toLowerCase();
+      const songSingers = (song.singers || song.primary_artists || '').toLowerCase();
+
+      // Ensure at least a decent match with the title
+      if (!songTitle.includes(normTitle) && !normTitle.includes(songTitle)) {
+        continue;
+      }
+
+      if (song.has_lyrics === 'true' && song.id) {
+        const lyricUrl = `https://www.jiosaavn.com/api.php?__call=lyrics.getLyrics&_format=json&lyrics_id=${song.id}`;
+        const lyricRes = await fetch(lyricUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(3000),
+        });
+
+        if (lyricRes.ok) {
+          const lyricData = await lyricRes.json();
+          if (lyricData?.lyrics) {
+            // Clean HTML tags and decode entities
+            const formattedLyrics = lyricData.lyrics
+              .replace(/<br\s*[\/]?>/gi, '\n')
+              .replace(/&amp;/g, '&')
+              .replace(/&quot;/g, '"')
+              .replace(/&#039;/g, "'")
+              .replace(/&lt;/g, '<')
+              .replace(/&gt;/g, '>')
+              .trim();
+
+            if (formattedLyrics.length > 20) {
+              return {
+                plainLyrics: formattedLyrics,
+                syncedLyrics: null,
+                trackName: song.title || cleanTitle,
+                artistName: song.singers || song.primary_artists || cleanArtist,
+                source: 'jiosaavn',
+              };
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+/**
+ * Fetch lyrics from Lyrist or Lyrics.ovh API
+ */
+export async function fetchLyricsFromLyricsOvh(
+  title: string,
+  artist: string
+): Promise<LyricsResolutionResult | null> {
+  const { cleanTitle, cleanArtist } = cleanMetadata(title, artist);
+  if (!cleanTitle || !cleanArtist) return null;
+
+  try {
+    // 1. Try Lyrist API
+    const lyristUrl = `https://lyrist.vercel.app/api/${encodeURIComponent(cleanTitle)}/${encodeURIComponent(
+      cleanArtist
+    )}`;
+    const lyristRes = await fetch(lyristUrl, { signal: AbortSignal.timeout(3000) });
+    if (lyristRes.ok) {
+      const data = await lyristRes.json();
+      if (data?.lyrics && data.lyrics.trim().length > 20) {
+        return {
+          plainLyrics: data.lyrics.trim(),
+          syncedLyrics: null,
+          trackName: data.title || cleanTitle,
+          artistName: data.artist || cleanArtist,
+          source: 'lyrist',
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    // 2. Try Lyrics.ovh API
+    const ovhUrl = `https://api.lyrics.ovh/v1/${encodeURIComponent(cleanArtist)}/${encodeURIComponent(
+      cleanTitle
+    )}`;
+    const ovhRes = await fetch(ovhUrl, { signal: AbortSignal.timeout(3000) });
+    if (ovhRes.ok) {
+      const data = await ovhRes.json();
+      if (data?.lyrics && data.lyrics.trim().length > 20) {
+        return {
+          plainLyrics: data.lyrics.trim(),
+          syncedLyrics: null,
+          trackName: cleanTitle,
+          artistName: cleanArtist,
+          source: 'lyrist',
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+/**
+ * Fetch plain lyrics via Genius search+scrape API
+ */
 const NEXADEV_LYRIC_ENDPOINT = 'https://api.nexadev.my.id/api/lyric';
-const NEXADEV_MATCH_THRESHOLD = 30; // minimum score to accept a search hit as "the song"
-const NEXADEV_STRONG_MATCH = 40; // score at which we stop trying further search queries
+const NEXADEV_MATCH_THRESHOLD = 30;
+const NEXADEV_STRONG_MATCH = 40;
 
 interface NexaDevSearchItem {
   title: string;
@@ -433,12 +548,6 @@ interface NexaDevLyricResponse {
   };
 }
 
-function nexaDevFetch(q: string, timeoutMs: number) {
-  const url = `${NEXADEV_LYRIC_ENDPOINT}?q=${encodeURIComponent(q)}`;
-  return fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-}
-
-// Genius result titles come back combined as "<Song Title> by <Artist(s)>".
 function parseGeniusResultTitle(combined: string): { title: string; artist: string } {
   const idx = combined.indexOf(' by ');
   if (idx === -1) return { title: combined.trim(), artist: '' };
@@ -471,11 +580,6 @@ function scoreGeniusMatch(
   return score;
 }
 
-// Genius pages get scraped into one long run-on string, e.g.:
-//   "79 ContributorsTranslationsTürkçeItaliano<Title> Lyrics<description>… Read More <actual lyrics>"
-// The real lyrics start right after the last "Read More" (song-description
-// blurb), or — for songs with no blurb — right after the "<Title> Lyrics"
-// marker near the start.
 function cleanGeniusLyricText(raw: string): string {
   if (!raw) return '';
   let text = raw;
@@ -490,15 +594,10 @@ function cleanGeniusLyricText(raw: string): string {
     }
   }
 
-  // Strip the trailing Genius embed-widget id artifact, e.g. "...alone30Embed"
   text = text.replace(/\d*Embed\s*$/i, '');
-
   return text.trim();
 }
 
-/**
- * Fetch plain lyrics via the NexaDev Genius search+scrape API.
- */
 export async function fetchLyricsFromGenius(
   title: string,
   artist: string
@@ -520,7 +619,8 @@ export async function fetchLyricsFromGenius(
 
   for (const q of searchQueries) {
     try {
-      const res = await nexaDevFetch(q, 4000);
+      const url = `${NEXADEV_LYRIC_ENDPOINT}?q=${encodeURIComponent(q)}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
       if (!res.ok) continue;
 
       const json: NexaDevSearchResponse = await res.json();
@@ -537,14 +637,15 @@ export async function fetchLyricsFromGenius(
 
       if (best && best.score >= NEXADEV_STRONG_MATCH) break;
     } catch {
-      // network/timeout error, try next query
+      // try next
     }
   }
 
   if (!best || best.score < NEXADEV_MATCH_THRESHOLD) return null;
 
   try {
-    const lyricRes = await nexaDevFetch(best.item.url, 5000);
+    const lyricUrl = `${NEXADEV_LYRIC_ENDPOINT}?q=${encodeURIComponent(best.item.url)}`;
+    const lyricRes = await fetch(lyricUrl, { signal: AbortSignal.timeout(4000) });
     if (!lyricRes.ok) return null;
 
     const lyricJson: NexaDevLyricResponse = await lyricRes.json();

@@ -9,6 +9,7 @@ interface PlayerState {
   currentSong: Song | null;
   isPlaying: boolean;
   isBuffering: boolean;
+  isAutoplayBlocked: boolean;
   currentTime: number;
   duration: number;
   volume: number; // 0 - 100
@@ -42,21 +43,93 @@ interface PlayerState {
   setLyricsOpen: (open: boolean) => void;
   setQueueOpen: (open: boolean) => void;
   fetchLyrics: (customTitle?: string, customArtist?: string, force?: boolean) => Promise<void>;
+  dismissAutoplayBanner: () => void;
+  resumeAutoplay: () => void;
 }
 
-// Persist volume and repeat preferences
+// Persist volume, repeat, and full player state in localStorage
 const savedVolume = Number(localStorage.getItem('vs_volume') ?? 80);
 const savedRepeat = (localStorage.getItem('vs_repeat') as RepeatMode) || 'off';
 const savedShuffle = localStorage.getItem('vs_shuffle') === 'true';
 
+const STORAGE_KEY = 'nexamusic_player_saved_state';
+
+function loadSavedState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        currentSong: p.currentSong || null,
+        queue: Array.isArray(p.queue) ? p.queue : [],
+        queueIndex: typeof p.queueIndex === 'number' ? p.queueIndex : -1,
+        originalQueue: Array.isArray(p.originalQueue) ? p.originalQueue : (Array.isArray(p.queue) ? p.queue : []),
+        currentTime: typeof p.currentTime === 'number' ? p.currentTime : 0,
+        duration: p.currentSong?.duration || 0,
+        volume: typeof p.volume === 'number' ? p.volume : (isNaN(savedVolume) ? 80 : savedVolume),
+        repeatMode: p.repeatMode || savedRepeat,
+        isShuffle: typeof p.isShuffle === 'boolean' ? p.isShuffle : savedShuffle,
+      };
+    }
+  } catch {}
+  return null;
+}
+
+let saveTimer: any = null;
+function persistState(state: {
+  currentSong: Song | null;
+  queue: Song[];
+  queueIndex: number;
+  originalQueue: Song[];
+  currentTime: number;
+  volume: number;
+  repeatMode: RepeatMode;
+  isShuffle: boolean;
+}) {
+  if (typeof window === 'undefined') return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          currentSong: state.currentSong,
+          queue: state.queue,
+          queueIndex: state.queueIndex,
+          originalQueue: state.originalQueue,
+          currentTime: Math.floor(state.currentTime || 0),
+          volume: state.volume,
+          repeatMode: state.repeatMode,
+          isShuffle: state.isShuffle,
+        })
+      );
+    } catch {}
+  }, 1000);
+}
+
+const restored = loadSavedState();
+
 export const usePlayerStore = create<PlayerState>((set, get) => {
   // Sync with audioEngine events
   audioEngine.subscribe(({ currentTime, duration, isPlaying, isBuffering }) => {
+    const state = get();
     set({
       currentTime,
-      duration: duration > 0 ? duration : get().duration,
+      duration: duration > 0 ? duration : state.duration,
       isPlaying,
       isBuffering,
+    });
+
+    // Auto save playback progress periodically
+    persistState({
+      currentSong: state.currentSong,
+      queue: state.queue,
+      queueIndex: state.queueIndex,
+      originalQueue: state.originalQueue,
+      currentTime,
+      volume: state.volume,
+      repeatMode: state.repeatMode,
+      isShuffle: state.isShuffle,
     });
   });
 
@@ -70,34 +143,51 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
   });
 
+  let retryCount = 0;
   audioEngine.onError((err) => {
     console.warn('[PlayerStore] Audio playback error:', err);
-    const { isPlaying, nextSong } = get();
+    const { isPlaying, currentSong, nextSong } = get();
     if (isPlaying) {
-      setTimeout(() => {
-        nextSong();
-      }, 1000);
+      if (currentSong && retryCount < 2) {
+        retryCount++;
+        setTimeout(() => {
+          audioEngine.playSong(currentSong);
+        }, 1200);
+      } else {
+        retryCount = 0;
+        setTimeout(() => {
+          nextSong();
+        }, 1000);
+      }
     }
   });
 
   return {
-    currentSong: null,
+    currentSong: restored?.currentSong || null,
     isPlaying: false,
     isBuffering: false,
-    currentTime: 0,
-    duration: 0,
-    volume: isNaN(savedVolume) ? 80 : savedVolume,
+    isAutoplayBlocked: false,
+    currentTime: restored?.currentTime || 0,
+    duration: restored?.duration || 0,
+    volume: restored?.volume ?? (isNaN(savedVolume) ? 80 : savedVolume),
     isMuted: false,
-    isShuffle: savedShuffle,
-    repeatMode: savedRepeat,
-    queue: [],
-    queueIndex: -1,
-    originalQueue: [],
+    isShuffle: restored?.isShuffle ?? savedShuffle,
+    repeatMode: restored?.repeatMode || savedRepeat,
+    queue: restored?.queue || [],
+    queueIndex: typeof restored?.queueIndex === 'number' ? restored.queueIndex : -1,
+    originalQueue: restored?.originalQueue || restored?.queue || [],
     isNowPlayingOpen: false,
     isLyricsOpen: false,
     isQueueOpen: false,
     lyrics: null,
     isLoadingLyrics: false,
+
+    dismissAutoplayBanner: () => set({ isAutoplayBlocked: false }),
+
+    resumeAutoplay: () => {
+      audioEngine.resume();
+      set({ isAutoplayBlocked: false, isPlaying: true });
+    },
 
     playSong: (song: Song, queueList?: Song[]) => {
       let finalQueue = get().queue;

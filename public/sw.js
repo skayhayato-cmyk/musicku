@@ -10,6 +10,7 @@ const OFFLINE_URL = '/';
 
 const NEVER_CACHE_PATTERNS = [
   /^\/api\//,
+  /saavncdn\.com/,
   /googlevideo\.com/,
   /youtube\.com/,
   /ytimg\.com/,

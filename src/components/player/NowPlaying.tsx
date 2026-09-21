@@ -228,89 +228,88 @@ export const NowPlaying: React.FC = () => {
           }}
         />
 
-        {/* 1. TOP HEADER NAVIGATION */}
-        <div className="relative z-20 flex items-center justify-between px-4 sm:px-6 pt-3 pb-2 w-full max-w-md md:max-w-4xl lg:max-w-6xl mx-auto">
-          {/* Back / Minimize Chevron button */}
-          <button
-            onClick={() => {
-              if (viewMode !== 'player') {
-                setViewMode('player');
-              } else {
-                setNowPlayingOpen(false);
-              }
-            }}
-            className="p-2 -ml-2 text-white/90 hover:text-white transition-transform active:scale-90"
-            title="Tutup Pemutar"
-          >
-            <ChevronDown className="w-6 h-6" />
-          </button>
-
-          {/* Center Context Header & Monochrome Indicator */}
-          <div className="flex flex-col items-center text-center">
-            <span className="text-[10px] sm:text-[11px] font-semibold text-white/70 uppercase tracking-wider">
-              {viewMode === 'lyrics'
-                ? 'Lirik Lagu'
-                : viewMode === 'queue'
-                ? 'Antrean Memutar'
-                : 'Direkomendasikan untukmu'}
-            </span>
+        {/* 1. TOP HEADER NAVIGATION (Only shown when not in full lyrics mode, as LyricsView has its own header) */}
+        {viewMode !== 'lyrics' && (
+          <div className="relative z-20 flex items-center justify-between px-4 sm:px-6 pt-3 pb-2 w-full max-w-md md:max-w-4xl lg:max-w-6xl mx-auto">
+            {/* Back / Minimize Chevron button */}
             <button
-              onClick={() => handleSetTheme(theme === 'obsidian' ? 'silver_mist' : theme === 'silver_mist' ? 'pure_noir' : 'obsidian')}
-              className="flex items-center gap-1 mt-0.5 px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-medium text-white/90 border border-white/15 transition-all active:scale-95"
-              title="Ganti Tema Warna Hitam Putih"
+              onClick={() => {
+                if (viewMode !== 'player') {
+                  setViewMode('player');
+                } else {
+                  setNowPlayingOpen(false);
+                }
+              }}
+              className="p-2 -ml-2 text-white/90 hover:text-white transition-transform active:scale-90"
+              title="Tutup Pemutar"
             >
-              <span className="inline-block w-2 h-2 rounded-full bg-white ring-1 ring-white/50" />
-              <span>{theme === 'obsidian' ? 'Obsidian Noir' : theme === 'silver_mist' ? 'Silver Mist' : 'Pure Noir'}</span>
+              <ChevronDown className="w-6 h-6" />
+            </button>
+
+            {/* Center Context Header (Matches Screenshot 1) */}
+            <div className="flex flex-col items-center text-center min-w-0 max-w-[70%]">
+              <span className="text-[10px] sm:text-[11px] font-medium text-white/70 tracking-wide">
+                {viewMode === 'queue'
+                  ? 'Antrean Memutar'
+                  : 'Memainkan dari Playlist'}
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-white tracking-tight truncate w-full">
+                {viewMode === 'queue'
+                  ? `${upcomingQueue.length} Lagu Berikutnya`
+                  : `Radio ${currentSong.name}`}
+              </span>
+            </div>
+
+            {/* Right: More Options ⋮ */}
+            <button
+              onClick={() => setMoreMenuOpen(true)}
+              className="p-2 -mr-2 text-white/90 hover:text-white transition-transform active:scale-90"
+              title="Pilihan Lainnya"
+            >
+              <MoreVertical className="w-5 h-5" />
             </button>
           </div>
-
-          {/* Right: More Options ⋮ */}
-          <button
-            onClick={() => setMoreMenuOpen(true)}
-            className="p-2 -mr-2 text-white/90 hover:text-white transition-transform active:scale-90"
-            title="Pilihan Lainnya"
-          >
-            <MoreVertical className="w-5 h-5" />
-          </button>
-        </div>
+        )}
 
         {/* MAIN BODY: VIEW SWITCHING */}
-        <div className="relative z-10 flex-1 min-h-0 w-full max-w-md md:max-w-4xl lg:max-w-6xl mx-auto px-4 sm:px-6 md:px-8 flex flex-col justify-between overflow-hidden pb-4">
+        <div className={`relative z-10 flex-1 min-h-0 w-full ${viewMode === 'lyrics' ? 'max-w-none p-0' : 'max-w-md md:max-w-4xl lg:max-w-6xl mx-auto px-4 sm:px-6 md:px-8 pb-4'} flex flex-col justify-between overflow-hidden`}>
           {/* VIEW 1: SPOTIFY STANDARD NOW PLAYING SCREEN */}
           {viewMode === 'player' && (
             <>
               {/* 1A. HP / MOBILE SINGLE COLUMN VIEW (< md) */}
-              <div className="md:hidden flex-1 flex flex-col justify-between py-2 min-h-0">
+              <div className="md:hidden flex-1 flex flex-col justify-between py-1 min-h-0">
                 {/* Central Album Artwork */}
-                <div className="w-full flex items-center justify-center my-auto py-2">
-                  <div className="w-full aspect-square max-w-[320px] sm:max-w-[340px] rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.85)] border border-white/20 relative group bg-[#161a24]">
+                <div className="w-full flex items-center justify-center my-auto pt-1 pb-1">
+                  <div className="w-full aspect-square max-w-[310px] sm:max-w-[330px] rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.9)] border border-white/10 relative group bg-[#161a24]">
                     <img
                       src={coverUrl}
                       alt={currentSong.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
-                    {/* Subtle music badge indicator */}
-                    <div className="absolute top-3 left-3 w-7 h-7 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white/80 border border-white/10">
-                      <Music2 className="w-3.5 h-3.5" />
-                    </div>
                   </div>
                 </div>
 
-                {/* Song Information & Actions Row */}
-                <div className="w-full flex items-center justify-between mb-4">
+                {/* Single line active lyric preview below cover (Matches Screenshot 1) */}
+                <div
+                  onClick={() => setViewMode('lyrics')}
+                  className="w-full text-center py-2 px-3 my-0.5 cursor-pointer group active:scale-98 transition-transform"
+                  title="Klik untuk membuka lirik lengkap"
+                >
+                  <p className="text-sm font-bold text-white tracking-tight leading-snug truncate group-hover:text-zinc-200 transition-colors drop-shadow">
+                    {activeLyricText}
+                  </p>
+                </div>
+
+                {/* Song Information & Actions Row (Matches Screenshot 1) */}
+                <div className="w-full flex items-center justify-between mb-3">
                   {/* Left: Song Title + Artist */}
                   <div className="min-w-0 flex-1 pr-3">
-                    <h1 className="text-2xl font-black text-white tracking-tight leading-snug truncate">
+                    <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight leading-snug truncate">
                       {currentSong.name}
                     </h1>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="w-4 h-4 rounded-full bg-white/20 text-white flex items-center justify-center text-[9px] font-bold">
-                        ♪
-                      </span>
-                      <p className="text-sm font-medium text-white/70 truncate">
-                        {currentSong.artist?.name || 'nexamusic'}
-                      </p>
-                    </div>
+                    <p className="text-xs sm:text-sm font-medium text-white/65 truncate mt-0.5">
+                      {currentSong.artist?.name || 'Artis'}
+                    </p>
                   </div>
 
                   {/* Right: Dismiss + Plus / Add to Library Buttons */}
@@ -320,7 +319,7 @@ export const NowPlaying: React.FC = () => {
                         addToast('Lagu disembunyikan', currentSong.name, 'info');
                         nextSong();
                       }}
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition-colors active:scale-90"
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition-colors active:scale-90"
                       title="Lewati / Sembunyikan"
                     >
                       <X className="w-5 h-5" />
@@ -335,29 +334,29 @@ export const NowPlaying: React.FC = () => {
                           'success'
                         );
                       }}
-                      className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all active:scale-90 ${
+                      className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all active:scale-90 ${
                         liked
-                          ? 'border-white bg-white/25 text-white shadow-[0_0_12px_rgba(255,255,255,0.35)]'
-                          : 'border-white/30 hover:border-white text-white hover:bg-white/10'
+                          ? 'border-white bg-white text-black shadow-[0_0_10px_rgba(255,255,255,0.4)]'
+                          : 'border-white/40 hover:border-white text-white hover:bg-white/10'
                       }`}
                       title={liked ? 'Tersimpan di Koleksi' : 'Tambah ke Koleksi'}
                     >
-                      {liked ? <Check className="w-5 h-5 text-white stroke-[2.5]" /> : <Plus className="w-5 h-5" />}
+                      {liked ? <Check className="w-4 h-4 stroke-[3]" /> : <Plus className="w-4 h-4 stroke-[2.5]" />}
                     </button>
                   </div>
                 </div>
 
-                {/* Scrubber / Progress Bar */}
+                {/* Scrubber / Progress Bar with bottom timestamps */}
                 <div className="w-full mb-3">
-                  <ProgressBar showTimers={true} />
+                  <ProgressBar showTimers={true} timerPosition="bottom" />
                 </div>
 
                 {/* Primary Controls Row: Shuffle | Prev | BIG WHITE PLAY | Next | Timer */}
-                <div className="flex items-center justify-between w-full px-1 mb-4">
+                <div className="flex items-center justify-between w-full px-1 mb-3">
                   <button
                     onClick={toggleShuffle}
                     className={`p-2 transition-colors active:scale-90 ${
-                      isShuffle ? 'text-white' : 'text-white/50 hover:text-white'
+                      isShuffle ? 'text-[#1ed760]' : 'text-white/50 hover:text-white'
                     }`}
                     title="Acak Lagu (Shuffle)"
                   >
@@ -369,7 +368,7 @@ export const NowPlaying: React.FC = () => {
                     className="p-2 text-white/90 hover:text-white transition-transform active:scale-90"
                     title="Lagu Sebelumnya"
                   >
-                    <SkipBack className="w-8 h-8 fill-current" />
+                    <SkipBack className="w-7 h-7 fill-white text-white" />
                   </button>
 
                   <button
@@ -378,9 +377,9 @@ export const NowPlaying: React.FC = () => {
                     aria-label={isPlaying ? 'Jeda' : 'Putar'}
                   >
                     {isPlaying ? (
-                      <Pause className="w-8 h-8 fill-black" />
+                      <Pause className="w-7 h-7 fill-black text-black" />
                     ) : (
-                      <Play className="w-8 h-8 fill-black ml-1" />
+                      <Play className="w-7 h-7 fill-black text-black ml-1" />
                     )}
                   </button>
 
@@ -389,7 +388,7 @@ export const NowPlaying: React.FC = () => {
                     className="p-2 text-white/90 hover:text-white transition-transform active:scale-90"
                     title="Lagu Berikutnya"
                   >
-                    <SkipForward className="w-8 h-8 fill-current" />
+                    <SkipForward className="w-7 h-7 fill-white text-white" />
                   </button>
 
                   <button
@@ -404,10 +403,10 @@ export const NowPlaying: React.FC = () => {
                 </div>
 
                 {/* Bottom Utilities Row: Speaker Route (Left) | Share + Queue (Right) */}
-                <div className="flex items-center justify-between w-full pt-1 pb-2 text-xs text-white/70">
+                <div className="flex items-center justify-between w-full pt-0.5 pb-2 text-xs text-white/70">
                   <button
                     onClick={() => setDeviceModalOpen(true)}
-                    className="flex items-center gap-2 hover:text-white transition-colors active:scale-95"
+                    className="flex items-center gap-1.5 hover:text-white transition-colors active:scale-95"
                   >
                     {activeDevice === 'airpods' ? (
                       <Headphones className="w-4 h-4 text-white" />
@@ -422,14 +421,14 @@ export const NowPlaying: React.FC = () => {
                   <div className="flex items-center gap-3">
                     <button
                       onClick={copyShareLink}
-                      className="p-1.5 hover:text-white transition-transform active:scale-90"
+                      className="p-1 hover:text-white transition-transform active:scale-90"
                       title="Bagikan Lagu"
                     >
                       <Share2 className="w-5 h-5" />
                     </button>
                     <button
                       onClick={() => setViewMode('queue')}
-                      className="p-1.5 hover:text-white transition-transform active:scale-90"
+                      className="p-1 hover:text-white transition-transform active:scale-90"
                       title="Antrean Lagu"
                     >
                       <ListMusic className="w-5 h-5" />
@@ -437,7 +436,7 @@ export const NowPlaying: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Bottom Synced Lyrics Peek Card */}
+                {/* Bottom Synced Lyrics Peek Card (Matches Screenshot 1) */}
                 <div
                   onClick={() => setViewMode('lyrics')}
                   className="w-full bg-white/10 hover:bg-white/15 rounded-2xl p-3 sm:p-3.5 border border-white/15 backdrop-blur-md cursor-pointer transition-all active:scale-[0.98] shadow-lg flex items-center justify-between gap-3 mt-1 group"
@@ -506,7 +505,7 @@ export const NowPlaying: React.FC = () => {
 
                   {/* Scrubber */}
                   <div className="w-full mb-3">
-                    <ProgressBar showTimers={true} />
+                    <ProgressBar showTimers={true} timerPosition="bottom" />
                   </div>
 
                   {/* Playback Controls */}
@@ -514,7 +513,7 @@ export const NowPlaying: React.FC = () => {
                     <button
                       onClick={toggleShuffle}
                       className={`p-2 transition-colors active:scale-90 ${
-                        isShuffle ? 'text-white' : 'text-white/50 hover:text-white'
+                        isShuffle ? 'text-[#1ed760]' : 'text-white/50 hover:text-white'
                       }`}
                       title="Acak Lagu"
                     >
@@ -602,7 +601,7 @@ export const NowPlaying: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <Mic2 className="w-4 h-4 text-white" />
                       <span className="text-xs font-bold text-white tracking-wide">
-                        Lirik Karaoke Tersinkron
+                        Lirik Lagu
                       </span>
                     </div>
                     <button
@@ -615,37 +614,18 @@ export const NowPlaying: React.FC = () => {
                     </button>
                   </div>
                   <div className="flex-1 min-h-0 overflow-hidden">
-                    <LyricsView alignCenterDefault={false} />
+                    <LyricsView compact={true} />
                   </div>
                 </div>
               </div>
             </>
           )}
 
-          {/* VIEW 2: FULL LYRICS MODE */}
+          {/* VIEW 2: FULL LYRICS MODE (Matches Screenshot 2 seamlessly) */}
           {viewMode === 'lyrics' && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.98 }}
-              className="flex-1 flex flex-col min-h-0 bg-black/50 rounded-3xl border border-white/15 backdrop-blur-xl shadow-2xl overflow-hidden p-2 my-2"
-            >
-              <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
-                <span className="text-xs font-bold text-white/90 flex items-center gap-1.5">
-                  <Mic2 className="w-4 h-4 text-white" />
-                  <span>Lirik Karaoke Tersinkron</span>
-                </span>
-                <button
-                  onClick={() => setViewMode('player')}
-                  className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white font-medium"
-                >
-                  Kembali
-                </button>
-              </div>
-              <div className="flex-1 min-h-0">
-                <LyricsView alignCenterDefault={true} />
-              </div>
-            </motion.div>
+            <div className="w-full h-full flex-1 flex flex-col min-h-0">
+              <LyricsView onClose={() => setViewMode('player')} />
+            </div>
           )}
 
           {/* VIEW 3: QUEUE MODE */}

@@ -1,34 +1,34 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
-import { formatTime, decodeHtmlEntities, cleanLyricLineText } from '../../lib/utils';
+import { decodeHtmlEntities, cleanLyricLineText } from '../../lib/utils';
+import { ProgressBar } from './ProgressBar';
 import {
-  Mic2,
-  Sparkles,
-  RotateCcw,
-  Copy,
-  AlignLeft,
-  AlignCenter,
+  ChevronDown,
   Play,
+  Pause,
+  Share2,
+  MoreVertical,
+  Languages,
+  Mic2,
+  RotateCcw,
   Search,
   Sliders,
+  Copy,
   Check,
-  Music,
-  Clock,
-  Compass,
+  Type,
+  X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface LyricsViewProps {
   compact?: boolean;
-  alignCenterDefault?: boolean;
+  onClose?: () => void;
 }
-
-type FontSizeOption = 'sm' | 'md' | 'lg' | 'xl';
 
 export const LyricsView: React.FC<LyricsViewProps> = ({
   compact = false,
-  alignCenterDefault = true,
+  onClose,
 }) => {
   const {
     currentSong,
@@ -37,23 +37,26 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
     currentTime,
     seekTo,
     isPlaying,
+    togglePlay,
     fetchLyrics,
+    setLyricsOpen,
   } = usePlayerStore();
+
   const { addToast } = useUIStore();
 
   const activeLineRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const resumeTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  const [fontSize, setFontSize] = useState<FontSizeOption>('md');
-  const [isCentered, setIsCentered] = useState(alignCenterDefault);
   const [isAutoScroll, setIsAutoScroll] = useState(true);
-  const [showTimestamps, setShowTimestamps] = useState(false);
   const [userHasScrolled, setUserHasScrolled] = useState(false);
-  const [syncOffset, setSyncOffset] = useState<number>(0); // manual user calibration offset in seconds
+  const [syncOffset, setSyncOffset] = useState<number>(0);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [showOffsetControls, setShowOffsetControls] = useState(false);
+  const [fontSize, setFontSize] = useState<'md' | 'lg' | 'xl'>('lg');
+  const [isTranslateActive, setIsTranslateActive] = useState(false);
 
-  // Manual search modal state
+  // Manual search modal
   const [isManualSearchOpen, setIsManualSearchOpen] = useState(false);
   const [manualTitle, setManualTitle] = useState('');
   const [manualArtist, setManualArtist] = useState('');
@@ -61,30 +64,27 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
   const syncedLines = lyrics?.syncedLyrics;
   const plainText = lyrics?.plainLyrics;
 
-  // Cleaned plain text with normalized spacing and stanzas
+  // Cleaned plain text
   const cleanedPlainText = useMemo(() => {
     if (!plainText) return '';
     let text = decodeHtmlEntities(plainText);
-    // Remove Genius artifacts if any leaked through
     text = text.replace(/\d*Embed\s*$/i, '').trim();
-    // Normalize excessive multiple newlines to max 2
     text = text.replace(/\n{3,}/g, '\n\n');
     return text;
   }, [plainText]);
 
-  // Cleaned synchronized lyrics
+  // Cleaned synced lines (lightweight parsing once)
   const cleanedSyncedLines = useMemo(() => {
     if (!syncedLines || syncedLines.length === 0) return [];
     return syncedLines.map((line) => ({
-      ...line,
+      time: line.time,
       text: cleanLyricLineText(line.text),
     }));
   }, [syncedLines]);
 
-  // Sync time adjusted by user fine-tuning offset
   const effectiveTime = Math.max(0, currentTime + syncOffset);
 
-  // Identify active lyric line
+  // Calculate active line index cleanly
   const activeIndex = useMemo(() => {
     if (!cleanedSyncedLines || cleanedSyncedLines.length === 0) return -1;
     let found = -1;
@@ -98,86 +98,20 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
     return found;
   }, [cleanedSyncedLines, effectiveTime]);
 
-  // Calculate line singing progress (0 to 100%)
-  const activeLineProgress = useMemo(() => {
-    if (activeIndex === -1 || !cleanedSyncedLines || !cleanedSyncedLines[activeIndex]) return 0;
-    const currentLine = cleanedSyncedLines[activeIndex];
-    const currentLineTime = currentLine.time;
-    const nextLineTime = cleanedSyncedLines[activeIndex + 1]?.time || currentLineTime + 4.5;
-    
-    // Calculate realistic duration for singing this specific line
-    const textLen = currentLine.text.length;
-    const expectedSingDuration = Math.min(
-      nextLineTime - currentLineTime,
-      Math.max(1.8, textLen * 0.15 + 1.2)
-    );
-
-    const elapsedInLine = Math.max(0, effectiveTime - currentLineTime);
-    return Math.min(100, (elapsedInLine / expectedSingDuration) * 100);
-  }, [activeIndex, cleanedSyncedLines, effectiveTime]);
-
-  // Smooth scroll container to active line with fluid cubic easing animation
-  const scrollAnimationRef = useRef<number | null>(null);
-
-  const scrollToActiveLine = useCallback((smooth = true) => {
-    const container = scrollContainerRef.current;
-    const el = activeLineRef.current;
-    if (!container || !el) return;
-
-    if (scrollAnimationRef.current) {
-      cancelAnimationFrame(scrollAnimationRef.current);
-      scrollAnimationRef.current = null;
-    }
-
-    const containerRect = container.getBoundingClientRect();
-    const elRect = el.getBoundingClientRect();
-    const currentScrollTop = container.scrollTop;
-    const elRelativeTop = elRect.top - containerRect.top + currentScrollTop;
-    // Optical focal center: ~38% from top for optimal reading ahead
-    const focalOffset = container.clientHeight * 0.38;
-    const targetScrollTop = Math.max(0, elRelativeTop - focalOffset + el.clientHeight / 2);
-
-    if (!smooth) {
-      container.scrollTop = targetScrollTop;
-      return;
-    }
-
-    const start = container.scrollTop;
-    const change = targetScrollTop - start;
-    if (Math.abs(change) < 3) return;
-
-    const duration = 480; // ms for ultra-smooth fluid drift
-    const startTime = performance.now();
-
-    // Smooth cubic bezier easing
-    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
-
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = easeOutCubic(progress);
-      container.scrollTop = start + change * eased;
-
-      if (progress < 1) {
-        scrollAnimationRef.current = requestAnimationFrame(step);
-      } else {
-        scrollAnimationRef.current = null;
-      }
-    };
-
-    scrollAnimationRef.current = requestAnimationFrame(step);
-  }, []);
-
-  // Smooth scroll effect triggered by activeIndex changes
+  // Lightweight smooth scrolling to active line (NO requestAnimationFrame frame-loop)
   useEffect(() => {
-    if (!isAutoScroll || userHasScrolled) return;
-    const timeout = setTimeout(() => {
-      scrollToActiveLine(true);
-    }, 40);
-    return () => clearTimeout(timeout);
-  }, [activeIndex, isAutoScroll, userHasScrolled, scrollToActiveLine]);
+    if (!isAutoScroll || userHasScrolled || activeIndex === -1) return;
+    
+    // Use standard native smooth scroll without JS computation lag
+    if (activeLineRef.current) {
+      activeLineRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
+  }, [activeIndex, isAutoScroll, userHasScrolled]);
 
-  // Handle user manual scroll: pause auto-scroll and set a graceful 4.5s resume timer
+  // User manual scroll detection
   const handleUserScroll = useCallback(() => {
     if (!userHasScrolled) {
       setUserHasScrolled(true);
@@ -188,29 +122,37 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
       clearTimeout(resumeTimerRef.current);
     }
 
+    // Gracefully resume following music after 4.5s of no interaction
     resumeTimerRef.current = setTimeout(() => {
       setUserHasScrolled(false);
       setIsAutoScroll(true);
-      scrollToActiveLine(true);
+      if (activeLineRef.current) {
+        activeLineRef.current.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }
     }, 4500);
-  }, [userHasScrolled, scrollToActiveLine]);
+  }, [userHasScrolled]);
 
-  // Cleanup scroll resume timer
   useEffect(() => {
     return () => {
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
     };
   }, []);
 
-  // Explicit resume button click
   const handleResumeAutoScroll = () => {
     if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
     setUserHasScrolled(false);
     setIsAutoScroll(true);
-    scrollToActiveLine(true);
+    if (activeLineRef.current) {
+      activeLineRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
   };
 
-  // Jump to specific line on click
   const handleLineClick = (time: number) => {
     seekTo(Math.max(0, time - syncOffset));
     setUserHasScrolled(false);
@@ -218,14 +160,34 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
   };
 
   const handleCopyLyrics = () => {
-    if (!lyrics) return;
     const textToCopy =
       cleanedPlainText ||
       (cleanedSyncedLines.map((l) => l.text).join('\n') ?? '');
 
     if (textToCopy) {
       navigator.clipboard?.writeText(textToCopy);
-      addToast('Lirik Disalin', 'Lirik lengkap telah disalin ke papan klip', 'info');
+      addToast('Lirik Disalin', 'Lirik berhasil disalin ke papan klip', 'success');
+      setShowToolsMenu(false);
+    }
+  };
+
+  const handleShareLyrics = () => {
+    const activeText =
+      activeIndex >= 0 && cleanedSyncedLines[activeIndex]
+        ? `"${cleanedSyncedLines[activeIndex].text}" — ${currentSong?.name} (${currentSong?.artist?.name})`
+        : `${currentSong?.name} - ${currentSong?.artist?.name}`;
+
+    if (navigator.share) {
+      navigator
+        .share({
+          title: currentSong?.name || 'Lirik Lagu',
+          text: activeText,
+          url: window.location.href,
+        })
+        .catch(() => {});
+    } else {
+      navigator.clipboard?.writeText(activeText);
+      addToast('Kutipan Lirik Disalin', activeText, 'success');
     }
   };
 
@@ -237,496 +199,341 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
     addToast('Mencari Lirik...', `Mencari "${manualTitle}"`, 'info');
   };
 
-  // Font size classes
-  const getFontSizeClasses = (size: FontSizeOption, isActive: boolean) => {
-    switch (size) {
-      case 'sm':
-        return isActive
-          ? 'text-lg sm:text-xl md:text-2xl font-black'
-          : 'text-sm sm:text-base md:text-lg font-medium';
-      case 'md':
-        return isActive
-          ? 'text-xl sm:text-2xl md:text-3xl font-black'
-          : 'text-base sm:text-lg md:text-xl font-medium';
-      case 'lg':
-        return isActive
-          ? 'text-2xl sm:text-3xl md:text-4xl font-black'
-          : 'text-lg sm:text-xl md:text-2xl font-semibold';
-      case 'xl':
-        return isActive
-          ? 'text-3xl sm:text-4xl md:text-5xl font-black'
-          : 'text-xl sm:text-2xl md:text-3xl font-semibold';
-    }
-  };
+  const isSynced = Boolean(cleanedSyncedLines && cleanedSyncedLines.length > 0);
 
   // Loading State
   if (isLoadingLyrics) {
     return (
-      <div className="flex flex-col items-center justify-center h-full min-h-[300px] text-white/70 space-y-4 px-4 text-center select-none">
-        <div className="relative">
-          <div className="w-14 h-14 rounded-full border-2 border-white/20 border-t-white animate-spin" />
-          <Sparkles className="w-6 h-6 text-white absolute inset-0 m-auto animate-pulse" />
-        </div>
+      <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-white/70 space-y-4 px-6 text-center select-none bg-[#121212]">
+        <div className="w-12 h-12 rounded-full border-2 border-white/20 border-t-white animate-spin" />
         <div>
-          <p className="text-base sm:text-lg font-bold text-white tracking-tight">
-            Menyelaraskan Lirik & Suara...
+          <p className="text-lg font-bold text-white tracking-tight">
+            Memuat Lirik...
           </p>
-          <p className="text-xs text-white/60 mt-1 max-w-xs mx-auto">
-            Mencari penanda waktu sinkronisasi karaoke untuk "{currentSong?.name}"
+          <p className="text-xs text-white/50 mt-1">
+            Menyelaraskan lirik untuk "{currentSong?.name}"
           </p>
         </div>
       </div>
     );
   }
 
-  // No Lyrics Found State
+  // No Lyrics State
   if (!lyrics || (!cleanedSyncedLines.length && !cleanedPlainText)) {
     return (
-      <div className="flex flex-col items-center justify-center h-full min-h-[300px] text-white/50 space-y-4 px-6 text-center select-none">
-        <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-white/40 shadow-inner">
+      <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-white/50 space-y-4 px-6 text-center select-none bg-[#121212]">
+        <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-white/40">
           <Mic2 className="w-8 h-8 stroke-[1.5]" />
         </div>
-        <div className="max-w-sm">
-          <p className="text-base sm:text-lg font-bold text-white">
-            Lirik Belum Tersedia
-          </p>
-          <p className="text-xs sm:text-sm text-white/60 mt-1">
-            Judul "{currentSong?.name}" belum terhubung dengan tanda waktu otomatis.
+        <div className="max-w-xs">
+          <p className="text-base font-bold text-white">Lirik Belum Tersedia</p>
+          <p className="text-xs text-white/60 mt-1">
+            Belum ada lirik yang cocok untuk lagu "{currentSong?.name}"
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+        <div className="flex items-center gap-2 pt-2">
           <button
             onClick={() => fetchLyrics(undefined, undefined, true)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-all active:scale-95"
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-all active:scale-95"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Coba Lagi</span>
           </button>
-
           <button
             onClick={() => {
               setManualTitle(currentSong?.name || '');
               setManualArtist(currentSong?.artist?.name || '');
               setIsManualSearchOpen(true);
             }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-bold transition-all active:scale-95 shadow-lg shadow-white/20"
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-black text-xs font-bold transition-all active:scale-95 shadow-md"
           >
             <Search className="w-3.5 h-3.5" />
-            <span>Cari Lirik Manual</span>
+            <span>Cari Manual</span>
           </button>
         </div>
-
-        {/* Manual search modal */}
-        <AnimatePresence>
-          {isManualSearchOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
-              onClick={() => setIsManualSearchOpen(false)}
-            >
-              <motion.div
-                initial={{ scale: 0.95, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.95, opacity: 0 }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-md bg-[#161616] border border-white/15 rounded-3xl p-6 shadow-2xl text-left"
-              >
-                <div className="flex items-center gap-2 mb-3 text-white">
-                  <Search className="w-5 h-5 text-white" />
-                  <h3 className="text-base font-bold">Cari Lirik Tersinkronisasi</h3>
-                </div>
-                <p className="text-xs text-white/60 mb-4">
-                  Ketik judul lagu dan penyanyi tanpa teks "(Official Audio/Video)" untuk pencocokan audio terbaik:
-                </p>
-
-                <form onSubmit={handleManualSearchSubmit} className="space-y-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-white/70 uppercase tracking-wider mb-1">
-                      Judul Lagu
-                    </label>
-                    <input
-                      type="text"
-                      value={manualTitle}
-                      onChange={(e) => setManualTitle(e.target.value)}
-                      placeholder="Contoh: Sialan"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/15 text-white text-sm focus:outline-none focus:border-white"
-                      autoFocus
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-white/70 uppercase tracking-wider mb-1">
-                      Nama Penyanyi / Artis
-                    </label>
-                    <input
-                      type="text"
-                      value={manualArtist}
-                      onChange={(e) => setManualArtist(e.target.value)}
-                      placeholder="Contoh: Mahalini"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/15 text-white text-sm focus:outline-none focus:border-white"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsManualSearchOpen(false)}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold text-white/60 hover:text-white"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-5 py-2 rounded-xl bg-white text-black font-bold text-xs shadow-lg active:scale-95"
-                    >
-                      Temukan Lirik
-                    </button>
-                  </div>
-                </form>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
     );
   }
 
-  const isSynced = Boolean(cleanedSyncedLines && cleanedSyncedLines.length > 0);
-
   return (
-    <div className="relative h-full flex flex-col min-h-0 w-full select-none">
-      {/* Top Floating Glass Toolbar */}
-      <div className="sticky top-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 bg-black/60 backdrop-blur-xl border-b border-white/10 text-xs text-white/80 rounded-t-2xl">
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Synced Badge */}
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-              isSynced
-                ? 'bg-white/20 text-white border border-white/30 shadow-[0_0_12px_rgba(255,255,255,0.18)]'
-                : 'bg-white/10 text-white/70'
-            }`}
-          >
-            <Mic2 className="w-3 h-3 text-white" />
-            <span>{isSynced ? 'Karaoke Tersinkron' : 'Teks Biasa'}</span>
-          </span>
-
-          {/* Sync Offset Quick Fine-tune Button */}
-          {isSynced && (
-            <button
-              onClick={() => setShowOffsetControls(!showOffsetControls)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-all ${
-                syncOffset !== 0
-                  ? 'bg-white/25 text-white border border-white/40 shadow-sm'
-                  : 'hover:bg-white/10 text-white/60'
-              }`}
-              title="Atur Penyelarasan Waktu Lirik dan Suara"
-            >
-              <Sliders className="w-3 h-3" />
-              <span>
-                {syncOffset !== 0
-                  ? `${syncOffset > 0 ? '+' : ''}${syncOffset.toFixed(1)}s`
-                  : 'Kalibrasi'}
-              </span>
-            </button>
-          )}
-
-          {/* Time indicator button */}
-          {isSynced && (
-            <button
-              onClick={() => setShowTimestamps(!showTimestamps)}
-              className={`px-2 py-1 rounded-lg text-[11px] transition-colors ${
-                showTimestamps
-                  ? 'bg-white/20 text-white font-semibold'
-                  : 'hover:bg-white/10 text-white/60'
-              }`}
-              title={showTimestamps ? 'Sembunyikan Cap Waktu' : 'Tampilkan Cap Waktu'}
-            >
-              <span className="font-mono">{formatTime(effectiveTime)}</span>
-            </button>
-          )}
-        </div>
-
-        {/* Right Tools: Font Size, Alignment, Copy, Manual Search */}
-        <div className="flex items-center gap-1 sm:gap-1.5">
-          {/* Font Size Selector */}
-          <div className="flex items-center bg-white/5 rounded-lg p-0.5 border border-white/10">
-            {(['sm', 'md', 'lg', 'xl'] as FontSizeOption[]).map((size) => (
-              <button
-                key={size}
-                onClick={() => setFontSize(size)}
-                className={`px-1.5 py-0.5 sm:px-2 sm:py-1 rounded text-[10px] sm:text-[11px] font-bold uppercase transition-all ${
-                  fontSize === size
-                    ? 'bg-white text-black shadow'
-                    : 'text-white/50 hover:text-white'
-                }`}
-                title={`Ukuran Teks: ${size.toUpperCase()}`}
-              >
-                {size}
-              </button>
-            ))}
-          </div>
-
-          {/* Alignment toggle */}
-          <button
-            onClick={() => setIsCentered(!isCentered)}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-white/70 hover:text-white transition-colors"
-            title={isCentered ? 'Rata Kiri' : 'Rata Tengah'}
-          >
-            {isCentered ? (
-              <AlignCenter className="w-3.5 h-3.5" />
-            ) : (
-              <AlignLeft className="w-3.5 h-3.5" />
-            )}
-          </button>
-
-          {/* Copy Lyrics */}
-          <button
-            onClick={handleCopyLyrics}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-white/70 hover:text-white transition-colors"
-            title="Salin Semua Lirik"
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Manual search button */}
+    <div className="relative h-full flex flex-col min-h-0 w-full select-none bg-[#121212] text-white overflow-hidden">
+      {/* 1. TOP HEADER (Matches Screenshot 2: Down chevron on left, Title + Artist in center) */}
+      {!compact && (
+        <div className="relative z-20 flex items-center justify-between px-4 sm:px-6 pt-3 pb-2 border-b border-white/5 bg-[#121212]/90 backdrop-blur-md">
           <button
             onClick={() => {
-              setManualTitle(currentSong?.name || '');
-              setManualArtist(currentSong?.artist?.name || '');
-              setIsManualSearchOpen(true);
+              if (onClose) onClose();
+              else setLyricsOpen(false);
             }}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-white/70 hover:text-white transition-colors"
-            title="Cari Lirik Lagu Lain / Spesifik"
+            className="p-2 -ml-2 text-white/90 hover:text-white transition-transform active:scale-90"
+            title="Tutup Lirik"
           >
-            <Search className="w-3.5 h-3.5" />
+            <ChevronDown className="w-6 h-6" />
+          </button>
+
+          <div className="flex flex-col items-center text-center min-w-0 max-w-[70%]">
+            <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate w-full">
+              {currentSong?.name}
+            </h2>
+            <p className="text-xs text-white/60 font-medium truncate w-full">
+              {currentSong?.artist?.name || 'Artis'}
+            </p>
+          </div>
+
+          <button
+            onClick={() => setShowToolsMenu(true)}
+            className="p-2 -mr-2 text-white/90 hover:text-white transition-transform active:scale-90"
+            title="Pengaturan Lirik"
+          >
+            <MoreVertical className="w-5 h-5" />
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Sync Offset Quick Calibration Panel */}
-      <AnimatePresence>
-        {showOffsetControls && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="bg-[#11131a] border-b border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-white/90"
-          >
-            <div className="flex items-center gap-1.5 text-white/70 text-[11px]">
-              <Compass className="w-3.5 h-3.5 text-white" />
-              <span>Kalibrasi tracking lirik dengan suara (jika mendahului/terlambat):</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setSyncOffset((prev) => parseFloat((prev - 0.5).toFixed(1)))}
-                className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-xs font-mono font-bold"
-                title="Perlambat lirik 0.5 detik"
-              >
-                -0.5s
-              </button>
-              <button
-                onClick={() => setSyncOffset((prev) => parseFloat((prev - 0.2).toFixed(1)))}
-                className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-xs font-mono font-bold"
-                title="Perlambat lirik 0.2 detik"
-              >
-                -0.2s
-              </button>
-              <button
-                onClick={() => setSyncOffset(0)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
-                  syncOffset === 0
-                    ? 'bg-white text-black font-extrabold'
-                    : 'bg-white/15 hover:bg-white/25 text-white'
-                }`}
-              >
-                Pas (0.0s)
-              </button>
-              <button
-                onClick={() => setSyncOffset((prev) => parseFloat((prev + 0.2).toFixed(1)))}
-                className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-xs font-mono font-bold"
-                title="Percepat lirik 0.2 detik"
-              >
-                +0.2s
-              </button>
-              <button
-                onClick={() => setSyncOffset((prev) => parseFloat((prev + 0.5).toFixed(1)))}
-                className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-xs font-mono font-bold"
-                title="Percepat lirik 0.5 detik"
-              >
-                +0.5s
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Calibration panel if open */}
+      {showOffsetControls && (
+        <div className="bg-[#1a1a1a] border-b border-white/10 px-4 py-2 flex items-center justify-between text-xs text-white/80">
+          <span className="text-[11px] text-white/60">Kalibrasi Waktu Lirik:</span>
+          <div className="flex items-center gap-1 font-mono font-bold">
+            <button
+              onClick={() => setSyncOffset((prev) => parseFloat((prev - 0.5).toFixed(1)))}
+              className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20"
+            >
+              -0.5s
+            </button>
+            <button
+              onClick={() => setSyncOffset(0)}
+              className="px-2 py-0.5 rounded bg-white text-black text-[11px]"
+            >
+              Pas (0s)
+            </button>
+            <button
+              onClick={() => setSyncOffset((prev) => parseFloat((prev + 0.5).toFixed(1)))}
+              className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20"
+            >
+              +0.5s
+            </button>
+          </div>
+        </div>
+      )}
 
-      {/* Main Scrollable Lyrics Body with Apple Music soft edge vignette mask */}
+      {/* 2. MAIN SCROLLABLE LYRICS BODY (Clean, Lightweight, Zero Animation Lag) */}
       <div
         ref={scrollContainerRef}
         onWheel={handleUserScroll}
         onTouchMove={handleUserScroll}
-        style={{
-          maskImage:
-            'linear-gradient(to bottom, transparent 0%, black 8%, black 90%, transparent 100%)',
-          WebkitMaskImage:
-            'linear-gradient(to bottom, transparent 0%, black 8%, black 90%, transparent 100%)',
-        }}
-        className={`flex-1 overflow-y-auto px-4 sm:px-8 md:px-12 py-10 sm:py-16 space-y-6 sm:space-y-8 scroll-smooth ${
-          isCentered ? 'text-center' : 'text-left'
-        }`}
+        className="flex-1 overflow-y-auto px-5 sm:px-8 md:px-12 py-8 sm:py-12 space-y-5 sm:space-y-7 scroll-smooth text-left"
       >
         {isSynced ? (
           cleanedSyncedLines.map((line, idx) => {
             const isActive = idx === activeIndex;
-            const distance = Math.abs(idx - activeIndex);
-            const isPassed = idx < activeIndex;
-            const sizeClass = getFontSizeClasses(fontSize, isActive);
-            const isInstrumental = line.text === '♪ ♪ ♪';
-
-            // Calculate dynamic opacity and scale
-            let lineOpacity = 'opacity-30';
-            let lineScale = 0.98;
-            if (isActive) {
-              lineOpacity = 'opacity-100';
-              lineScale = 1.04;
-            } else if (distance === 1) {
-              lineOpacity = 'opacity-65';
-              lineScale = 1.0;
-            } else if (distance === 2) {
-              lineOpacity = 'opacity-45';
-              lineScale = 0.99;
-            }
-
             return (
-              <motion.div
+              <div
                 key={`${line.time}-${idx}`}
                 ref={isActive ? activeLineRef : null}
                 onClick={() => handleLineClick(line.time)}
-                animate={{
-                  scale: lineScale,
-                  opacity: isActive ? 1 : isPassed ? 0.45 : 0.6,
-                }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 260,
-                  damping: 24,
-                }}
-                className={`group relative cursor-pointer py-2.5 sm:py-3 rounded-2xl px-4 -mx-4 transition-colors duration-200 hover:bg-white/[0.06] ${
+                className={`cursor-pointer transition-colors duration-200 py-1 select-none ${
                   isActive
-                    ? 'bg-white/[0.05] shadow-[0_4px_30px_rgba(255,255,255,0.06)] border border-white/10'
-                    : ''
+                    ? fontSize === 'xl'
+                      ? 'text-2xl sm:text-4xl font-extrabold text-white leading-tight'
+                      : fontSize === 'lg'
+                      ? 'text-xl sm:text-3xl font-extrabold text-white leading-tight'
+                      : 'text-lg sm:text-2xl font-extrabold text-white leading-tight'
+                    : fontSize === 'xl'
+                    ? 'text-xl sm:text-3xl font-bold text-white/35 hover:text-white/70 leading-snug'
+                    : fontSize === 'lg'
+                    ? 'text-lg sm:text-2xl font-bold text-white/35 hover:text-white/70 leading-snug'
+                    : 'text-base sm:text-xl font-bold text-white/35 hover:text-white/70 leading-snug'
                 }`}
               >
-                <div
-                  className={`flex items-baseline gap-3 ${
-                    isCentered ? 'justify-center' : 'justify-start'
-                  }`}
-                >
-                  {/* Timestamp tag */}
-                  {showTimestamps && (
-                    <span
-                      className={`font-mono text-[10px] sm:text-xs shrink-0 select-none transition-colors ${
-                        isActive
-                          ? 'text-white font-bold'
-                          : 'text-white/30 group-hover:text-white/60'
-                      }`}
-                    >
-                      {formatTime(line.time)}
-                    </span>
-                  )}
-
-                  {/* Lyric text with continuous fluid karaoke glow illumination */}
-                  <div className="relative inline-block max-w-3xl">
-                    <p
-                      className={`${sizeClass} tracking-tight leading-relaxed transition-all duration-300 select-none ${
-                        isActive
-                          ? 'font-black drop-shadow-[0_0_24px_rgba(255,255,255,0.65)]'
-                          : isPassed
-                          ? 'text-white/40 group-hover:text-white/75'
-                          : 'text-white/30 group-hover:text-white/70'
-                      } ${isInstrumental ? 'italic text-white/50 flex items-center gap-2 justify-center' : ''}`}
-                      style={
-                        isActive && isPlaying && !isInstrumental
-                          ? {
-                              backgroundImage: `linear-gradient(to right, #ffffff 0%, #ffffff ${activeLineProgress}%, rgba(255, 255, 255, 0.35) ${Math.min(
-                                100,
-                                activeLineProgress + 4
-                              )}%, rgba(255, 255, 255, 0.35) 100%)`,
-                              WebkitBackgroundClip: 'text',
-                              WebkitTextFillColor: 'transparent',
-                            }
-                          : undefined
-                      }
-                    >
-                      {isInstrumental && <Music className="w-4 h-4 inline animate-pulse" />}
-                      <span>{line.text}</span>
-                    </p>
-
-                    {/* Active Karaoke Progress indicator */}
-                    {isActive && isPlaying && !isInstrumental && (
-                      <div className="h-1 w-full bg-white/10 rounded-full mt-2 overflow-hidden shadow-inner">
-                        <div
-                          className="h-full bg-gradient-to-r from-white via-zinc-200 to-white transition-all duration-150 ease-linear shadow-[0_0_10px_rgba(255,255,255,0.9)]"
-                          style={{ width: `${activeLineProgress}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Active equalizer badge */}
-                  {isActive && isPlaying && (
-                    <span
-                      className="inline-flex items-end gap-0.5 ml-2 shrink-0 h-4 self-center opacity-90"
-                      title="Sedang Dinyanyikan"
-                    >
-                      <span className="w-1 bg-white rounded-full animate-equalizer-1" />
-                      <span className="w-1 bg-white rounded-full animate-equalizer-2" />
-                      <span className="w-1 bg-white rounded-full animate-equalizer-3" />
-                    </span>
-                  )}
-                </div>
-              </motion.div>
+                <span>{line.text}</span>
+              </div>
             );
           })
         ) : (
           <div
-            className={`whitespace-pre-line leading-relaxed max-w-2xl mx-auto font-medium text-white/85 ${getFontSizeClasses(
-              fontSize,
-              false
-            )}`}
+            className={`whitespace-pre-line leading-relaxed font-bold text-white/85 ${
+              fontSize === 'xl'
+                ? 'text-xl sm:text-2xl'
+                : fontSize === 'lg'
+                ? 'text-lg sm:text-xl'
+                : 'text-base sm:text-lg'
+            }`}
           >
             {cleanedPlainText}
           </div>
         )}
 
-        {/* Bottom padding spacer */}
-        <div className="h-32 sm:h-44" />
+        {/* Bottom spacer so lyrics don't hide behind controls */}
+        <div className="h-44 sm:h-52" />
       </div>
 
-      {/* Floating "Ikuti Musik" pill button when user manually scrolls away */}
-      <AnimatePresence>
-        {userHasScrolled && isSynced && (
-          <motion.div
-            initial={{ opacity: 0, y: 20, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.9 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30"
+      {/* Floating "Ikuti Musik" pill button when manually scrolled */}
+      {userHasScrolled && isSynced && (
+        <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-30">
+          <button
+            onClick={handleResumeAutoScroll}
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-black text-xs font-bold shadow-2xl hover:scale-105 active:scale-95 transition-transform"
           >
+            <Play className="w-3.5 h-3.5 fill-black" />
+            <span>Ikuti Musik</span>
+          </button>
+        </div>
+      )}
+
+      {/* 3. BOTTOM CONTROLS (Matches Screenshot 2: Translate / Share / More + Scrubber + Play Button) */}
+      {!compact && (
+        <div className="relative z-20 w-full px-5 sm:px-8 pt-3 pb-6 bg-gradient-to-t from-[#121212] via-[#121212]/95 to-transparent flex flex-col gap-3">
+          {/* Utility row: Translate | Share | Options */}
+          <div className="flex items-center justify-between w-full text-white/80 px-1">
             <button
-              onClick={handleResumeAutoScroll}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-xs font-extrabold shadow-[0_8px_25px_rgba(255,255,255,0.35)] hover:scale-105 transition-all active:scale-95 border border-white/40"
+              onClick={() => {
+                setIsTranslateActive(!isTranslateActive);
+                addToast(
+                  !isTranslateActive ? 'Terjemahan Aktif' : 'Terjemahan Dimatikan',
+                  'Mode tampilan lirik',
+                  'info'
+                );
+              }}
+              className={`p-2 rounded-full transition-colors active:scale-90 ${
+                isTranslateActive
+                  ? 'bg-white/25 text-white'
+                  : 'hover:text-white text-white/70'
+              }`}
+              title="Terjemahan Lirik (文A)"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Ikuti Musik</span>
+              <Languages className="w-5 h-5" />
             </button>
+
+            <button
+              onClick={handleShareLyrics}
+              className="p-2 rounded-full hover:text-white text-white/70 transition-transform active:scale-90"
+              title="Bagikan Lirik"
+            >
+              <Share2 className="w-5 h-5" />
+            </button>
+
+            <button
+              onClick={() => setShowToolsMenu(true)}
+              className="p-2 rounded-full hover:text-white text-white/70 transition-transform active:scale-90"
+              title="Pengaturan Lainnya"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Scrubber with bottom timestamps (0:07 / 4:18) */}
+          <div className="w-full">
+            <ProgressBar showTimers={true} timerPosition="bottom" />
+          </div>
+
+          {/* Big White Circular Play/Pause button centered at bottom */}
+          <div className="flex items-center justify-center w-full pt-1">
+            <button
+              onClick={togglePlay}
+              className="w-14 h-14 rounded-full bg-white text-black shadow-lg hover:scale-105 active:scale-95 transition-transform flex items-center justify-center"
+              aria-label={isPlaying ? 'Jeda' : 'Putar'}
+            >
+              {isPlaying ? (
+                <Pause className="w-6 h-6 fill-black" />
+              ) : (
+                <Play className="w-6 h-6 fill-black ml-1" />
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: TOOLS & OPTIONS */}
+      <AnimatePresence>
+        {showToolsMenu && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            onClick={() => setShowToolsMenu(false)}
+          >
+            <motion.div
+              initial={{ y: 50, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 50, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm bg-[#1e1e1e] border border-white/15 rounded-3xl p-5 shadow-2xl text-white space-y-4"
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                <span className="font-bold text-sm">Pilihan Lirik</span>
+                <button
+                  onClick={() => setShowToolsMenu(false)}
+                  className="p-1 text-white/60 hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Font size choice */}
+              <div>
+                <label className="text-xs text-white/60 font-semibold block mb-2">
+                  Ukuran Teks Lirik
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['md', 'lg', 'xl'] as const).map((size) => (
+                    <button
+                      key={size}
+                      onClick={() => setFontSize(size)}
+                      className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                        fontSize === size
+                          ? 'bg-white text-black'
+                          : 'bg-white/10 hover:bg-white/20 text-white'
+                      }`}
+                    >
+                      {size === 'md' ? 'Sedang' : size === 'lg' ? 'Besar' : 'Ekstra'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Action buttons */}
+              <div className="space-y-2 pt-1">
+                <button
+                  onClick={() => {
+                    setShowOffsetControls(!showOffsetControls);
+                    setShowToolsMenu(false);
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-left transition-colors"
+                >
+                  <Sliders className="w-4 h-4 text-white/70" />
+                  <span>Kalibrasi Penyelarasan Waktu (Sync Offset)</span>
+                </button>
+
+                <button
+                  onClick={handleCopyLyrics}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-left transition-colors"
+                >
+                  <Copy className="w-4 h-4 text-white/70" />
+                  <span>Salin Semua Lirik</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setShowToolsMenu(false);
+                    setManualTitle(currentSong?.name || '');
+                    setManualArtist(currentSong?.artist?.name || '');
+                    setIsManualSearchOpen(true);
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-left transition-colors"
+                >
+                  <Search className="w-4 h-4 text-white/70" />
+                  <span>Cari Lirik Lagu Lain / Manual</span>
+                </button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Manual search modal */}
+      {/* MODAL: MANUAL SEARCH */}
       <AnimatePresence>
         {isManualSearchOpen && (
           <motion.div
@@ -741,14 +548,14 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-gradient-to-b from-[#222222] to-[#121212] border border-white/15 rounded-3xl p-6 shadow-2xl text-left"
+              className="w-full max-w-md bg-[#1a1a1a] border border-white/15 rounded-3xl p-6 shadow-2xl text-left text-white"
             >
               <div className="flex items-center gap-2 mb-3 text-white">
                 <Search className="w-5 h-5 text-white" />
-                <h3 className="text-base font-bold">Cari Lirik Spesifik</h3>
+                <h3 className="text-base font-bold">Cari Lirik Manual</h3>
               </div>
               <p className="text-xs text-white/60 mb-4">
-                Ketik judul lagu dan nama artis yang bersih untuk mencocokkan lirik karaoke otomatis:
+                Ketik judul lagu dan nama artis untuk mencari penanda waktu karaoke:
               </p>
 
               <form onSubmit={handleManualSearchSubmit} className="space-y-3">
@@ -760,20 +567,20 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
                     type="text"
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="Contoh: Tak Segampang Itu"
+                    placeholder="Contoh: Until You"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/15 text-white text-sm focus:outline-none focus:border-white"
                     autoFocus
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-white/70 uppercase tracking-wider mb-1">
-                    Nama Penyanyi / Artis
+                    Nama Artis
                   </label>
                   <input
                     type="text"
                     value={manualArtist}
                     onChange={(e) => setManualArtist(e.target.value)}
-                    placeholder="Contoh: Anggi Marito"
+                    placeholder="Contoh: Shayne Ward"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/15 text-white text-sm focus:outline-none focus:border-white"
                   />
                 </div>
@@ -788,9 +595,9 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl bg-white text-black font-bold text-xs shadow-lg active:scale-95 hover:bg-zinc-200 transition-colors"
+                    className="px-5 py-2 rounded-xl bg-white text-black font-bold text-xs shadow-lg active:scale-95"
                   >
-                    Cari Sekarang
+                    Temukan Lirik
                   </button>
                 </div>
               </form>

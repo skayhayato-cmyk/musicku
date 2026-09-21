@@ -102,7 +102,85 @@ async function verifyStreamPlayable(url: string): Promise<boolean> {
 }
 
 /**
+ * Normalize string for music comparison
+ */
+function normalizeMusicText(str: string): string {
+  return (str || '')
+    .toLowerCase()
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/\(.*?\)|\[.*?\]|official|video|music|audio|lyrics|hd|4k|remix|ft\.|feat\.|explicit|original|remastered|version|topic|vevo|records/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getSignificantWords(str: string): string[] {
+  return normalizeMusicText(str)
+    .split(' ')
+    .filter((w) => w.length > 1);
+}
+
+function isStrictSongMatch(
+  reqTitle: string,
+  reqArtist: string | undefined,
+  candTitle: string,
+  candArtist: string
+): boolean {
+  const rawCandTitle = (candTitle || '').toLowerCase();
+  const rawReqTitle = (reqTitle || '').toLowerCase();
+
+  // Reject karaoke / instrumental / cover unless user specifically asked for them
+  const isKaraokeOrCover = /karaoke|instrumental|tribute|piano version|guitar cover|synthesizer/i.test(rawCandTitle);
+  const userWantsKaraoke = /karaoke|instrumental|tribute|cover/i.test(rawReqTitle);
+  if (isKaraokeOrCover && !userWantsKaraoke) {
+    return false;
+  }
+
+  const normReqTitle = normalizeMusicText(reqTitle);
+  const normCandTitle = normalizeMusicText(candTitle);
+  if (!normReqTitle || !normCandTitle) return false;
+
+  const reqArtWords = reqArtist ? getSignificantWords(reqArtist) : [];
+  const normCandArtist = normalizeMusicText(candArtist);
+
+  // Exact normalized title match
+  if (normReqTitle === normCandTitle) {
+    if (reqArtWords.length === 0) return true;
+    return reqArtWords.some((w) => normCandArtist.includes(w) || rawCandTitle.includes(w));
+  }
+
+  const reqTitleWords = getSignificantWords(reqTitle);
+  const candTitleWords = getSignificantWords(candTitle);
+  if (reqTitleWords.length === 0) return false;
+
+  // Count how many required title words exist in candidate title
+  const matchingWords = reqTitleWords.filter(
+    (w) => candTitleWords.includes(w) || normCandTitle.includes(w)
+  );
+  const matchRatio = matchingWords.length / reqTitleWords.length;
+
+  // For short titles (1-2 words), 100% of words must match. For longer, at least 75%.
+  const minRatio = reqTitleWords.length <= 2 ? 1.0 : 0.75;
+  if (matchRatio < minRatio) {
+    return false;
+  }
+
+  // Verify artist if specified
+  if (reqArtWords.length > 0) {
+    const artMatches = reqArtWords.filter((w) => normCandArtist.includes(w) || rawCandTitle.includes(w));
+    if (artMatches.length === 0) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
  * Resolve direct high-speed audio stream from JioSaavn CDN (320kbps / 160kbps MP4)
+ * with strict title & artist matching to prevent playing incorrect songs.
  */
 async function resolveJioSaavnStream(
   title?: string,
@@ -110,56 +188,47 @@ async function resolveJioSaavnStream(
 ): Promise<{ streamUrl: string; mimeType: string } | null> {
   if (!title) return null;
 
-  const cleanTitle = title
-    .replace(/\(.*?\)|\[.*?\]|official|video|music|audio|lyrics|hd|4k|ft\.|feat\./gi, ' ')
-    .replace(/[^\w\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
+  const cleanTitle = normalizeMusicText(title);
   if (!cleanTitle) return null;
 
-  const cleanArtist = (artist || '')
-    .replace(/\(.*?\)|\[.*?\]|topic|vevo|records|official/gi, ' ')
-    .replace(/[^\w\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const cleanArtist = artist ? normalizeMusicText(artist) : '';
 
   const queries = [
     cleanArtist ? `${cleanTitle} ${cleanArtist}`.trim() : '',
     cleanTitle,
-    cleanArtist ? `${cleanArtist} ${cleanTitle}`.trim() : '',
   ].filter(Boolean);
 
   for (const q of queries) {
-    const url = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&n=8&p=1&q=${encodeURIComponent(q)}`;
+    const url = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&n=10&p=1&q=${encodeURIComponent(q)}`;
     try {
       const res = await fetch(url, {
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         },
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(2000),
       });
       if (!res.ok) continue;
       const data = await res.json();
       const results = data.results || [];
       for (const item of results) {
         if (!item.encrypted_media_url) continue;
+
+        const candTitle = item.title || item.song || '';
+        const candArtist = item.singers || item.primary_artists || item.music || '';
+
+        // Strict verification: Ensure candidate title and artist genuinely match requested song
+        if (!isStrictSongMatch(cleanTitle, cleanArtist, candTitle, candArtist)) {
+          continue;
+        }
+
         const decrypted = decryptSaavnUrl(item.encrypted_media_url);
-        if (!decrypted) continue;
-
-        const url320 = decrypted.replace('_96.mp4', '_320.mp4');
-        const url160 = decrypted.replace('_96.mp4', '_160.mp4');
-
-        // Check if playable
-        for (const testUrl of [url320, url160, decrypted]) {
-          const isPlayable = await verifyStreamPlayable(testUrl);
-          if (isPlayable) {
-            return {
-              streamUrl: testUrl,
-              mimeType: 'audio/mp4',
-            };
-          }
+        if (decrypted && decrypted.startsWith('http')) {
+          const url320 = decrypted.replace('_96.mp4', '_320.mp4');
+          return {
+            streamUrl: url320,
+            mimeType: 'audio/mp4',
+          };
         }
       }
     } catch {
@@ -171,107 +240,146 @@ async function resolveJioSaavnStream(
 }
 
 /**
- * Resolve audio stream URL from public mirrors / resolvers
+ * Resolve audio stream URL from JioSaavn CDN (320kbps MP4) or public mirrors
  */
 async function resolveAudioStream(
   videoId: string,
   title?: string,
   artist?: string
 ): Promise<{ streamUrl: string; mimeType: string } | null> {
-  // Check memory cache
-  const cacheKey = videoId || (title ? `${title}-${artist}` : '');
-  if (cacheKey) {
-    const cached = streamCache.get(cacheKey);
+  // 1. Check memory cache for this exact videoId
+  if (videoId && /^[a-zA-Z0-9-_]{11}$/.test(videoId)) {
+    const cached = streamCache.get(videoId);
     if (cached && Date.now() < cached.expireAt) {
       return { streamUrl: cached.streamUrl, mimeType: cached.mimeType };
     }
   }
 
-  // Strategy 1: High quality JioSaavn CDN direct stream
+  // 2. High-speed Priority: JioSaavn direct 320kbps MP4/AAC stream (~200ms)
   if (title) {
     try {
-      const saavnStream = await resolveJioSaavnStream(title, artist);
-      if (saavnStream) {
-        if (cacheKey) {
-          streamCache.set(cacheKey, {
-            streamUrl: saavnStream.streamUrl,
-            proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(saavnStream.streamUrl)}&id=${videoId}`,
-            mimeType: saavnStream.mimeType,
-            expireAt: Date.now() + 60 * 60 * 1000,
+      const saavnResult = await resolveJioSaavnStream(title, artist);
+      if (saavnResult) {
+        if (videoId) {
+          streamCache.set(videoId, {
+            streamUrl: saavnResult.streamUrl,
+            proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(saavnResult.streamUrl)}&id=${videoId}`,
+            mimeType: saavnResult.mimeType,
+            expireAt: Date.now() + 6 * 60 * 60 * 1000,
           });
         }
-        return saavnStream;
+        return saavnResult;
       }
     } catch {
       // ignore
     }
   }
 
-  // Strategy 2: Try public Invidious video info endpoints if videoId is valid
-  if (videoId && /^[a-zA-Z0-9-_]{11}$/.test(videoId)) {
-    try {
-      const instances = await getWorkingInvidiousInstances();
-      for (const instance of instances.slice(0, 5)) {
-        try {
-          const apiUrl = `${instance}/api/v1/videos/${videoId}`;
-          const res = await fetch(apiUrl, {
-            headers: { 'User-Agent': 'Mozilla/5.0' },
-            signal: AbortSignal.timeout(2500),
-          });
-          if (res.ok) {
-            const videoData = await res.json();
-            const audioFormats = (videoData.adaptiveFormats || []).filter(
-              (f: any) => typeof f.type === 'string' && f.type.startsWith('audio/') && f.url
-            );
-            if (audioFormats.length > 0) {
-              for (const format of audioFormats.slice(0, 2)) {
-                const streamUrl = format.url;
-                const isPlayable = await verifyStreamPlayable(streamUrl);
-                if (isPlayable) {
-                  const mimeType = format.type.split(';')[0] || 'audio/webm';
-                  if (cacheKey) {
-                    streamCache.set(cacheKey, {
-                      streamUrl,
-                      proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(streamUrl)}&id=${videoId}`,
-                      mimeType,
-                      expireAt: Date.now() + 60 * 60 * 1000,
-                    });
-                  }
-                  return { streamUrl, mimeType };
-                }
+  if (!videoId || !/^[a-zA-Z0-9-_]{11}$/.test(videoId)) {
+    return null;
+  }
+
+  // Strategy 1: Public Invidious video audio stream formats for the EXACT videoId
+  try {
+    const instances = await getWorkingInvidiousInstances();
+    for (const instance of instances.slice(0, 6)) {
+      try {
+        const apiUrl = `${instance}/api/v1/videos/${videoId}`;
+        const res = await fetch(apiUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+          signal: AbortSignal.timeout(3000),
+        });
+        if (res.ok) {
+          const videoData = await res.json();
+          const audioFormats = (videoData.adaptiveFormats || []).filter(
+            (f: any) => typeof f.type === 'string' && f.type.startsWith('audio/') && f.url
+          );
+          if (audioFormats.length > 0) {
+            // Sort by bitrate / quality
+            audioFormats.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+            for (const format of audioFormats.slice(0, 3)) {
+              const streamUrl = format.url;
+              const isPlayable = await verifyStreamPlayable(streamUrl);
+              if (isPlayable) {
+                const mimeType = format.type.split(';')[0] || 'audio/webm';
+                streamCache.set(videoId, {
+                  streamUrl,
+                  proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(streamUrl)}&id=${videoId}`,
+                  mimeType,
+                  expireAt: Date.now() + 60 * 60 * 1000,
+                });
+                return { streamUrl, mimeType };
               }
             }
           }
-        } catch {
-          // Try next instance
         }
+      } catch {
+        // Try next instance
       }
-    } catch {
-      // ignore
     }
+  } catch {
+    // ignore
+  }
 
-    // Strategy 3: Try play-dl
+  // Strategy 2: Public Piped instances for the EXACT videoId
+  const PIPED_INSTANCES = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.privacydev.net',
+    'https://piped-api.garudalinux.org',
+    'https://api-piped.mha.fi',
+  ];
+  for (const piped of PIPED_INSTANCES) {
     try {
-      const stream = await play.stream(`https://www.youtube.com/watch?v=${videoId}`);
-      if ((stream as any)?.url) {
-        const streamUrl = (stream as any).url;
-        const isPlayable = await verifyStreamPlayable(streamUrl);
-        if (isPlayable) {
-          const mimeType = stream.type || 'audio/webm';
-          if (cacheKey) {
-            streamCache.set(cacheKey, {
-              streamUrl,
-              proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(streamUrl)}&id=${videoId}`,
-              mimeType,
-              expireAt: Date.now() + 60 * 60 * 1000,
-            });
+      const res = await fetch(`${piped}/streams/${videoId}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const audioStreams = data.audioStreams || [];
+        if (audioStreams.length > 0) {
+          audioStreams.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+          for (const s of audioStreams.slice(0, 2)) {
+            if (s.url) {
+              const isPlayable = await verifyStreamPlayable(s.url);
+              if (isPlayable) {
+                const mimeType = s.mimeType || 'audio/webm';
+                streamCache.set(videoId, {
+                  streamUrl: s.url,
+                  proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(s.url)}&id=${videoId}`,
+                  mimeType,
+                  expireAt: Date.now() + 60 * 60 * 1000,
+                });
+                return { streamUrl: s.url, mimeType };
+              }
+            }
           }
-          return { streamUrl, mimeType };
         }
       }
     } catch {
-      // Cloud datacenter protection expected
+      // Try next
     }
+  }
+
+  // Strategy 3: Try play-dl stream extraction for the EXACT videoId
+  try {
+    const stream = await play.stream(`https://www.youtube.com/watch?v=${videoId}`);
+    if ((stream as any)?.url) {
+      const streamUrl = (stream as any).url;
+      const isPlayable = await verifyStreamPlayable(streamUrl);
+      if (isPlayable) {
+        const mimeType = stream.type || 'audio/webm';
+        streamCache.set(videoId, {
+          streamUrl,
+          proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(streamUrl)}&id=${videoId}`,
+          mimeType,
+          expireAt: Date.now() + 60 * 60 * 1000,
+        });
+        return { streamUrl, mimeType };
+      }
+    }
+  } catch {
+    // Cloud datacenter protection expected
   }
 
   return null;
@@ -428,6 +536,28 @@ const handleAudioProxy = async (req: Request, res: Response): Promise<void> => {
 
 router.get('/audio-proxy', handleAudioProxy);
 router.get('/audio-proxy/:videoId', handleAudioProxy);
+
+/**
+ * GET /api/carrier-audio.mp3
+ * Serves a valid continuous 32kbps silent MP3 stream over HTTP
+ * Acts as an active audio anchor for Android / PWA background playback
+ */
+router.get('/carrier-audio.mp3', (_req: Request, res: Response) => {
+  const frameHeader = Buffer.from([0xFF, 0xFB, 0x30, 0xC4]); // MPEG-1 Layer 3, 32kbps, 44100Hz mono
+  const frameSize = 104;
+  const numFrames = 100; // ~2.6 seconds per loop
+  const buf = Buffer.alloc(numFrames * frameSize);
+
+  for (let i = 0; i < numFrames; i++) {
+    frameHeader.copy(buf, i * frameSize);
+  }
+
+  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Length', buf.length.toString());
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(buf);
+});
 
 // Legacy GET /api/stream/:videoId route
 router.get('/stream/:videoId', async (req: Request, res: Response): Promise<void> => {

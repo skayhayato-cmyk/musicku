@@ -5,7 +5,14 @@
 // Keeping the logic here means both environments always behave identically.
 
 import { getYTMusic, getCached, setCached } from './ytmusic.js';
-import { fetchLyricsFromLrcLib, fetchLyricsFromNetEase, fetchLyricsFromGenius } from './lyrics.js';
+import {
+  fetchLyricsFromLrcLib,
+  fetchLyricsFromNetEase,
+  fetchLyricsFromJioSaavn,
+  fetchLyricsFromLyricsOvh,
+  fetchLyricsFromGenius,
+  LyricsResolutionResult,
+} from './lyrics.js';
 
 export const RANDOM_QUERIES = [
   'Top 50 Hits Indonesia',
@@ -269,39 +276,43 @@ export async function handleLyrics(
       }
     }
 
-    // 1. High-Priority: Synchronized lyrics (LRCLIB) for precise line-by-line karaoke tracking
+    // 1. High-Priority: Synchronized lyrics (LRCLIB)
     const lrclibResult = await fetchLyricsFromLrcLib(title, artist, songDuration).catch(() => null);
     const lrclibHasSynced = !!(lrclibResult && lrclibResult.syncedLyrics && lrclibResult.syncedLyrics.trim().length > 20);
 
     // 2. High-Priority: Synchronized lyrics (NetEase) for Asian/Indonesian and catalog tracks
-    let neteaseResult: Awaited<ReturnType<typeof fetchLyricsFromNetEase>> = null;
+    let neteaseResult: LyricsResolutionResult | null = null;
     if (!lrclibHasSynced) {
       neteaseResult = await fetchLyricsFromNetEase(title, artist, songDuration).catch(() => null);
     }
     const neteaseHasSynced = !!(neteaseResult && neteaseResult.syncedLyrics && neteaseResult.syncedLyrics.trim().length > 20);
 
-    let best: {
-      plainLyrics: string | null;
-      syncedLyrics: string | null;
-      trackName?: string;
-      artistName?: string;
-      source: 'genius' | 'lrclib_exact' | 'lrclib_search' | 'netease' | 'ytmusic' | 'none';
-    } | null = null;
+    let best: LyricsResolutionResult | null = null;
 
     if (lrclibHasSynced && lrclibResult) {
       best = lrclibResult;
     } else if (neteaseHasSynced && neteaseResult) {
       best = neteaseResult;
     } else {
-      // 3. Fallback to Plain Lyrics: Check LRCLIB plain, then Genius scraped, then NetEase plain
+      // 3. Check plain from LRCLIB, then JioSaavn, Genius, NetEase, LyricsOvh
       if (lrclibResult && lrclibResult.plainLyrics && lrclibResult.plainLyrics.trim().length > 20) {
         best = lrclibResult;
       } else {
-        const geniusResult = await fetchLyricsFromGenius(title, artist).catch(() => null);
-        if (geniusResult && geniusResult.plainLyrics && geniusResult.plainLyrics.trim().length > 20) {
-          best = geniusResult;
-        } else if (neteaseResult && neteaseResult.plainLyrics && neteaseResult.plainLyrics.trim().length > 20) {
-          best = neteaseResult;
+        const jiosaavnResult = await fetchLyricsFromJioSaavn(title, artist).catch(() => null);
+        if (jiosaavnResult && jiosaavnResult.plainLyrics && jiosaavnResult.plainLyrics.trim().length > 20) {
+          best = jiosaavnResult;
+        } else {
+          const geniusResult = await fetchLyricsFromGenius(title, artist).catch(() => null);
+          if (geniusResult && geniusResult.plainLyrics && geniusResult.plainLyrics.trim().length > 20) {
+            best = geniusResult;
+          } else if (neteaseResult && neteaseResult.plainLyrics && neteaseResult.plainLyrics.trim().length > 20) {
+            best = neteaseResult;
+          } else {
+            const ovhResult = await fetchLyricsFromLyricsOvh(title, artist).catch(() => null);
+            if (ovhResult && ovhResult.plainLyrics && ovhResult.plainLyrics.trim().length > 20) {
+              best = ovhResult;
+            }
+          }
         }
       }
     }

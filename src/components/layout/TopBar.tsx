@@ -86,12 +86,17 @@ export const TopBar: React.FC = () => {
         {/* Mobile brand logo */}
         <div
           onClick={() => navigate('home')}
-          className="md:hidden flex items-center gap-2 cursor-pointer mr-1"
-          title="NEXA MUSIC Home"
+          className="md:hidden flex items-center cursor-pointer mr-1.5"
+          title="Beranda"
         >
-          <div className="w-8 h-8 rounded-xl bg-[#181818] border border-white/20 flex items-center justify-center overflow-hidden p-0.5 shadow-md">
-            <img src="/logo.png" alt="NEXA MUSIC" className="w-full h-full object-contain" />
-          </div>
+          <img
+            src="https://clooud.my.id/uploder/uploads/gLlySN.png"
+            alt="Logo"
+            className="h-7 w-auto max-w-[120px] object-contain active:scale-95 transition-transform"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = '/logo.png';
+            }}
+          />
         </div>
 
         <button

@@ -121,11 +121,18 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({ isIOS, onClose })
 
         {/* Icon & Title */}
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-12 h-12 rounded-2xl bg-[#181818] border border-white/20 flex items-center justify-center shadow-lg overflow-hidden p-1.5">
-            <img src="/logo.png" alt="NEXA MUSIC logo" className="w-full h-full object-contain" />
+          <div className="h-12 flex items-center justify-center overflow-hidden">
+            <img
+              src="https://clooud.my.id/uploder/uploads/gLlySN.png"
+              alt="Logo"
+              className="h-10 w-auto max-w-[140px] object-contain"
+              onError={(e) => {
+                (e.target as HTMLImageElement).src = '/logo.png';
+              }}
+            />
           </div>
           <div>
-            <h3 className="text-lg font-black text-white tracking-tight">Pasang NEXA MUSIC</h3>
+            <h3 className="text-lg font-black text-white tracking-tight">Pasang Aplikasi</h3>
             <p className="text-xs text-emerald-400 font-medium flex items-center gap-1">
               <Sparkles className="w-3 h-3" /> Pemutar Musik Layar Utama & Latar Belakang
             </p>
