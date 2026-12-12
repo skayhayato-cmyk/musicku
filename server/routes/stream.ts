@@ -128,10 +128,21 @@ function normalizeMusicText(str: string): string {
     .trim();
 }
 
-function getSignificantWords(str: string): string[] {
-  return normalizeMusicText(str)
-    .split(' ')
-    .filter((w) => w.length > 1);
+// Re-uploads that are a different take on the song. Accepted only when the request names them too.
+const VARIANT_WORDS = [
+  /karaoke/, /instrumental/, /tribute/, /piano version/, /\bcover\b/, /remix/, /sped ?up/,
+  /slowed/, /reverb/, /nightcore/, /\b8d\b/, /commentary/, /reaction/,
+];
+
+/** True when the uploader is the artist, not someone who only mentions the artist in the title */
+function isByArtist(reqArtist: string, uploader: string): boolean {
+  const names = [reqArtist, ...reqArtist.split(/,|&| x | feat\.? | ft\.? /i)]
+    .map(normalizeMusicText)
+    .filter(Boolean);
+  const cand = normalizeMusicText(uploader);
+  return names.some(
+    (name) => ` ${cand} `.includes(` ${name} `) || cand.replace(/ /g, '') === name.replace(/ /g, '')
+  );
 }
 
 function isStrictSongMatch(
@@ -142,52 +153,22 @@ function isStrictSongMatch(
 ): boolean {
   const rawCandTitle = (candTitle || '').toLowerCase();
   const rawReqTitle = (reqTitle || '').toLowerCase();
+  if (VARIANT_WORDS.some((w) => w.test(rawCandTitle) && !w.test(rawReqTitle))) return false;
 
-  // Reject karaoke / instrumental / cover unless user specifically asked for them
-  const isKaraokeOrCover = /karaoke|instrumental|tribute|piano version|guitar cover|synthesizer/i.test(rawCandTitle);
-  const userWantsKaraoke = /karaoke|instrumental|tribute|cover/i.test(rawReqTitle);
-  if (isKaraokeOrCover && !userWantsKaraoke) {
-    return false;
-  }
+  // Without the artist there is no way to tell an original from a re-upload
+  if (!reqArtist || !isByArtist(reqArtist, candArtist)) return false;
 
   const normReqTitle = normalizeMusicText(reqTitle);
   const normCandTitle = normalizeMusicText(candTitle);
   if (!normReqTitle || !normCandTitle) return false;
+  if (normReqTitle === normCandTitle) return true;
 
-  const reqArtWords = reqArtist ? getSignificantWords(reqArtist) : [];
-  const normCandArtist = normalizeMusicText(candArtist);
-
-  // Exact normalized title match
-  if (normReqTitle === normCandTitle) {
-    if (reqArtWords.length === 0) return true;
-    return reqArtWords.some((w) => normCandArtist.includes(w) || rawCandTitle.includes(w));
-  }
-
-  const reqTitleWords = getSignificantWords(reqTitle);
-  const candTitleWords = getSignificantWords(candTitle);
+  const reqTitleWords = normReqTitle.split(' ').filter((w) => w.length > 1);
   if (reqTitleWords.length === 0) return false;
 
-  // Count how many required title words exist in candidate title
-  const matchingWords = reqTitleWords.filter(
-    (w) => candTitleWords.includes(w) || normCandTitle.includes(w)
-  );
-  const matchRatio = matchingWords.length / reqTitleWords.length;
-
   // For short titles (1-2 words), 100% of words must match. For longer, at least 75%.
-  const minRatio = reqTitleWords.length <= 2 ? 1.0 : 0.75;
-  if (matchRatio < minRatio) {
-    return false;
-  }
-
-  // Verify artist if specified
-  if (reqArtWords.length > 0) {
-    const artMatches = reqArtWords.filter((w) => normCandArtist.includes(w) || rawCandTitle.includes(w));
-    if (artMatches.length === 0) {
-      return false;
-    }
-  }
-
-  return true;
+  const matching = reqTitleWords.filter((w) => normCandTitle.includes(w));
+  return matching.length / reqTitleWords.length >= (reqTitleWords.length <= 2 ? 1 : 0.75);
 }
 
 /**
@@ -229,10 +210,10 @@ async function resolveJioSaavnStream(
         if (!isSameVersion(item.duration, expectedDuration)) continue;
 
         const candTitle = item.title || item.song || '';
-        const candArtist = item.singers || item.primary_artists || item.music || '';
+        const candArtist = [item.primary_artists, item.singers].filter(Boolean).join(', ');
 
         // Strict verification: Ensure candidate title and artist genuinely match requested song
-        if (!isStrictSongMatch(cleanTitle, cleanArtist, candTitle, candArtist)) {
+        if (!isStrictSongMatch(title, artist, candTitle, candArtist)) {
           continue;
         }
 
@@ -313,7 +294,7 @@ async function resolveSoundCloudStream(
         if (!track?.formats?.length) return false;
         const candTitle = track.name || '';
         const candArtist = track.user?.name || '';
-        if (!isStrictSongMatch(cleanTitle, cleanArtist, candTitle, candArtist)) return false;
+        if (!isStrictSongMatch(title, artist, candTitle, candArtist)) return false;
         if (!isSameVersion(track.durationInSec, expectedDuration)) return false;
         return true;
       })
@@ -324,7 +305,7 @@ async function resolveSoundCloudStream(
 
     for (const track of candidates) {
       const prog = track.formats.find(
-        (f: any) => f?.format?.protocol === 'progressive' && f?.url
+        (f: any) => f?.format?.protocol === 'progressive' && f?.url && !f.snipped && !f.url.includes('/preview')
       );
       if (!prog?.url) continue;
 
@@ -335,7 +316,7 @@ async function resolveSoundCloudStream(
         if (!mediaRes.ok) continue;
         const mediaJson = await mediaRes.json();
         const streamUrl = mediaJson?.url;
-        if (streamUrl && (await verifyStreamPlayable(streamUrl))) {
+        if (streamUrl && !streamUrl.includes('preview') && (await verifyStreamPlayable(streamUrl))) {
           return {
             streamUrl,
             mimeType: prog.format?.mime_type || 'audio/mpeg',
@@ -379,7 +360,7 @@ async function resolveAudiusStream(
       if (!isSameVersion(track.duration, expectedDuration)) continue;
       const candTitle = track.title || '';
       const candArtist = track.user?.name || track.user?.handle || '';
-      if (!isStrictSongMatch(cleanTitle, cleanArtist, candTitle, candArtist)) continue;
+      if (!isStrictSongMatch(title, artist, candTitle, candArtist)) continue;
       const streamUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(track.id)}/stream?app_name=nexamusic`;
       const ok = await verifyStreamPlayable(streamUrl);
       if (ok) {
@@ -460,10 +441,29 @@ async function tryPipedInstance(
   throw new Error('No playable format on Piped instance');
 }
 
+// The player starts YouTube when nothing is found, so a slow source must not hold the song back
+const RESOLVE_BUDGET_MS = 2500;
+
+export function resolveAudioStream(
+  videoId: string,
+  title?: string,
+  artist?: string,
+  expectedDuration?: number
+): Promise<{ streamUrl: string; mimeType: string; source?: string } | null> {
+  let timer: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), RESOLVE_BUDGET_MS);
+  });
+  return Promise.race([
+    findAudioStream(videoId, title, artist, expectedDuration),
+    deadline,
+  ]).finally(() => clearTimeout(timer));
+}
+
 /**
- * Resolve audio stream URL concurrently from JioSaavn CDN, Invidious mirrors, Piped mirrors, or Audius
+ * Resolve audio stream URL from JioSaavn CDN, SoundCloud, Audius, Invidious or Piped mirrors
  */
-export async function resolveAudioStream(
+async function findAudioStream(
   videoId: string,
   title?: string,
   artist?: string,
@@ -498,8 +498,14 @@ export async function resolveAudioStream(
 
   // 2. High-speed JioSaavn direct 320kbps MP4/AAC stream (~200ms)
   if (resolvedTitle) {
+    // Ask all catalogs at once, then take the answers in order of preference
+    const args = [resolvedTitle, resolvedArtist, resolvedDuration] as const;
+    const saavnLookup = resolveJioSaavnStream(...args).catch(() => null);
+    const scLookup = resolveSoundCloudStream(...args).catch(() => null);
+    const audiusLookup = resolveAudiusStream(...args).catch(() => null);
+
     try {
-      const saavnResult = await resolveJioSaavnStream(resolvedTitle, resolvedArtist, resolvedDuration);
+      const saavnResult = await saavnLookup;
       if (saavnResult) {
         if (videoId) {
           streamCache.set(videoId, {
@@ -518,7 +524,7 @@ export async function resolveAudioStream(
 
     // 3. Fast SoundCloud progressive MP3 stream (~400ms, broad Indonesian & global catalog)
     try {
-      const scResult = await resolveSoundCloudStream(resolvedTitle, resolvedArtist, resolvedDuration);
+      const scResult = await scLookup;
       if (scResult) {
         if (videoId) {
           streamCache.set(videoId, {
@@ -537,7 +543,7 @@ export async function resolveAudioStream(
 
     // 4. Strict title+artist Audius catalog fallback
     try {
-      const audiusResult = await resolveAudiusStream(resolvedTitle, resolvedArtist, resolvedDuration);
+      const audiusResult = await audiusLookup;
       if (audiusResult) {
         if (videoId) {
           streamCache.set(videoId, {

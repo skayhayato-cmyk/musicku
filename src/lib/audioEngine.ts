@@ -98,6 +98,7 @@ class AudioEngine {
   private isUsingNativeStream = false;
   private currentStreamSource: string | null = null;
   private preloadedIds: Set<string> = new Set();
+  private playRequest = 0;
   private autoResumeTimers: number[] = [];
   private autoResumeWatchdog: number | null = null;
   private mediaSessionCallbacks: {
@@ -757,6 +758,8 @@ class AudioEngine {
   }
 
   public async playSong(song: Song) {
+    // Only the newest request may start audio; a slow lookup for a skipped song must not
+    const request = ++this.playRequest;
     this.currentSong = song;
     this.userIntentPlaying = true;
     this.isManualPause = false;
@@ -773,15 +776,16 @@ class AudioEngine {
       const res = await fetch(
         `/api/ytmusic/stream/${encodeURIComponent(song.videoId)}?title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}${durationParam}`,
         {
-          signal: AbortSignal.timeout(8500),
+          signal: AbortSignal.timeout(3500),
         }
       );
       if (res.ok) {
         const data = await res.json();
+        if (request !== this.playRequest) return;
         const streamUrl = data.proxyUrl || data.streamUrl;
         if (data.success && streamUrl) {
           const played = await this.playNativeStream(streamUrl, song, data.source || 'applecloud');
-          if (played) {
+          if (played || request !== this.playRequest) {
             return;
           }
         }
@@ -791,7 +795,7 @@ class AudioEngine {
     }
 
     // 2. Seamless fallback: YouTube Iframe player + 55Hz native carrier audio anchor
-    this.fallbackToIframe(song);
+    if (request === this.playRequest) this.fallbackToIframe(song);
   }
 
   public async preloadSong(song: Song) {
