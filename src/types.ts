@@ -77,7 +77,7 @@ export interface LyricsData {
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
-export type ActivePage = 'home' | 'search' | 'library' | 'album' | 'artist' | 'playlist' | 'liked';
+export type ActivePage = 'home' | 'search' | 'library' | 'album' | 'artist' | 'playlist' | 'liked' | 'poster';
 
 export interface ToastMessage {
   id: string;

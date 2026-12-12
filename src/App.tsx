@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { useUIStore } from './store/uiStore';
 import { usePlayerStore } from './store/playerStore';
 import { getBestThumbnail } from './lib/utils';
@@ -18,6 +18,9 @@ import { Library } from './pages/Library';
 import { PlaylistDetail } from './pages/PlaylistDetail';
 import { AlbumDetail } from './pages/AlbumDetail';
 import { ArtistDetail } from './pages/ArtistDetail';
+
+// Loaded on demand: the poster editor is not needed to play music
+const Poster = lazy(() => import('./pages/Poster'));
 
 export default function App() {
   const { activePage } = useUIStore();
@@ -121,6 +124,12 @@ export default function App() {
         return <AlbumDetail />;
       case 'artist':
         return <ArtistDetail />;
+      case 'poster':
+        return (
+          <Suspense fallback={<p className="text-sm text-white/60">Membuka editor poster…</p>}>
+            <Poster />
+          </Suspense>
+        );
       default:
         return <Home />;
     }

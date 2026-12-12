@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
-import { Home, Search, Library, Heart } from 'lucide-react';
+import { Home, Search, Library, Heart, ImagePlus } from 'lucide-react';
 import { motion } from 'motion/react';
 
 const NAV_ITEMS = [
@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { id: 'search', label: 'Search', icon: Search },
   { id: 'library', label: 'Library', icon: Library },
   { id: 'liked', label: 'Liked', icon: Heart },
+  { id: 'poster', label: 'Poster', icon: ImagePlus },
 ] as const;
 
 export const MobileNav: React.FC = () => {
@@ -46,7 +47,7 @@ export const MobileNav: React.FC = () => {
         }}
         onPointerUp={() => setIsSwiping(false)}
         onPointerCancel={() => setIsSwiping(false)}
-        className="pointer-events-auto w-full max-w-sm ios-floating-dock rounded-full h-14 p-1.5 grid grid-cols-4 items-center touch-pan-y select-none relative"
+        className="pointer-events-auto w-full max-w-sm ios-floating-dock rounded-full h-14 p-1.5 grid grid-cols-5 items-center touch-pan-y select-none relative"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

@@ -199,4 +199,36 @@ router.get('/stream/:videoId', async (req: Request, res: Response): Promise<void
   }
 });
 
+// Cover art is served from our own origin so the poster canvas can be downloaded
+const IMAGE_HOSTS = /(^|\.)(googleusercontent\.com|ggpht\.com|ytimg\.com)$/;
+
+router.get('/image', async (req: Request, res: Response): Promise<void> => {
+  let url: URL;
+  try {
+    url = new URL(String(req.query.url || ''));
+  } catch {
+    res.status(400).json({ error: 'Invalid image URL' });
+    return;
+  }
+  if (url.protocol !== 'https:' || !IMAGE_HOSTS.test(url.hostname)) {
+    res.status(400).json({ error: 'Image host not allowed' });
+    return;
+  }
+
+  try {
+    const upstream = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(8000) });
+    const type = upstream.headers.get('content-type') || '';
+    if (!upstream.ok || !/^image\/(jpeg|png|webp|gif|avif)/.test(type)) {
+      res.status(502).json({ error: 'Image unavailable' });
+      return;
+    }
+    res.setHeader('Content-Type', type);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch {
+    res.status(502).json({ error: 'Image unavailable' });
+  }
+});
+
 export default router;

@@ -10,6 +10,7 @@ import {
   Heart,
   Music4,
   Radio,
+  ImagePlus,
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
@@ -20,6 +21,7 @@ export const Sidebar: React.FC = () => {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'search', label: 'Search', icon: Search },
     { id: 'library', label: 'Library', icon: Library },
+    { id: 'poster', label: 'Poster', icon: ImagePlus },
   ];
 
   return (

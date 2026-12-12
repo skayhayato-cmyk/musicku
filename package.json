@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@distube/ytdl-core": "^4.16.12",
+    "@imgly/background-removal": "1.7.0",
     "@tailwindcss/vite": "^4.1.14",
     "@types/crypto-js": "^4.2.2",
     "@vitejs/plugin-react": "^5.0.4",
@@ -21,6 +22,7 @@
     "lrclib-api": "^2.0.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "onnxruntime-web": "1.21.0",
     "play-dl": "^1.9.7",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
