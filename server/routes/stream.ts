@@ -3,6 +3,7 @@ import { Readable } from 'stream';
 import play from 'play-dl';
 import CryptoJS from 'crypto-js';
 import { handleSong } from '../handlers.js';
+import { isSameVersion } from '../version.js';
 
 const router = Router();
 
@@ -195,7 +196,8 @@ function isStrictSongMatch(
  */
 async function resolveJioSaavnStream(
   title?: string,
-  artist?: string
+  artist?: string,
+  expectedDuration?: number
 ): Promise<{ streamUrl: string; mimeType: string } | null> {
   if (!title) return null;
 
@@ -224,6 +226,7 @@ async function resolveJioSaavnStream(
       const results = data.results || [];
       for (const item of results) {
         if (!item.encrypted_media_url) continue;
+        if (!isSameVersion(item.duration, expectedDuration)) continue;
 
         const candTitle = item.title || item.song || '';
         const candArtist = item.singers || item.primary_artists || item.music || '';
@@ -311,13 +314,7 @@ async function resolveSoundCloudStream(
         const candTitle = track.name || '';
         const candArtist = track.user?.name || '';
         if (!isStrictSongMatch(cleanTitle, cleanArtist, candTitle, candArtist)) return false;
-        if (expectedDuration && expectedDuration > 90 && track.durationInSec && track.durationInSec < 45) {
-          return false;
-        }
-        if (expectedDuration && expectedDuration > 60 && track.durationInSec) {
-          const diff = Math.abs(track.durationInSec - expectedDuration);
-          if (diff > 35) return false;
-        }
+        if (!isSameVersion(track.durationInSec, expectedDuration)) return false;
         return true;
       })
       .sort((a: any, b: any) => {
@@ -360,7 +357,8 @@ async function resolveSoundCloudStream(
  */
 async function resolveAudiusStream(
   title?: string,
-  artist?: string
+  artist?: string,
+  expectedDuration?: number
 ): Promise<{ streamUrl: string; mimeType: string } | null> {
   if (!title) return null;
   const cleanTitle = normalizeMusicText(title);
@@ -378,6 +376,7 @@ async function resolveAudiusStream(
     const tracks = json?.data || [];
     for (const track of tracks.slice(0, 6)) {
       if (!track?.id || track?.is_streamable === false) continue;
+      if (!isSameVersion(track.duration, expectedDuration)) continue;
       const candTitle = track.title || '';
       const candArtist = track.user?.name || track.user?.handle || '';
       if (!isStrictSongMatch(cleanTitle, cleanArtist, candTitle, candArtist)) continue;
@@ -500,7 +499,7 @@ export async function resolveAudioStream(
   // 2. High-speed JioSaavn direct 320kbps MP4/AAC stream (~200ms)
   if (resolvedTitle) {
     try {
-      const saavnResult = await resolveJioSaavnStream(resolvedTitle, resolvedArtist);
+      const saavnResult = await resolveJioSaavnStream(resolvedTitle, resolvedArtist, resolvedDuration);
       if (saavnResult) {
         if (videoId) {
           streamCache.set(videoId, {
@@ -538,7 +537,7 @@ export async function resolveAudioStream(
 
     // 4. Strict title+artist Audius catalog fallback
     try {
-      const audiusResult = await resolveAudiusStream(resolvedTitle, resolvedArtist);
+      const audiusResult = await resolveAudiusStream(resolvedTitle, resolvedArtist, resolvedDuration);
       if (audiusResult) {
         if (videoId) {
           streamCache.set(videoId, {

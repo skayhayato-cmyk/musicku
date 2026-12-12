@@ -2,6 +2,7 @@
 // Resolves synchronized (.lrc) and plain lyrics for global, Western, Indonesian, and Asian tracks
 
 import { Client as LrcLibClient } from 'lrclib-api';
+import { isSameVersion } from './version.js';
 
 const lrclibClient = new LrcLibClient();
 
@@ -249,6 +250,8 @@ export async function fetchLyricsFromLrcLib(
     });
 
   let rateLimited = false;
+  // Lyrics of the right song but another length: usable as text, not as timed lines
+  let textOnly: LyricsResolutionResult | null = null;
 
   const verifyExternalCandidate = (
     itemTitle: string,
@@ -304,7 +307,15 @@ export async function fetchLyricsFromLrcLib(
             data.duration,
             lyricsBody
           );
-          if (ok) {
+          if (ok && !(data.syncedLyrics && isSameVersion(data.duration, targetDuration))) {
+            textOnly ||= {
+              plainLyrics: data.plainLyrics || toPlainLyrics(data.syncedLyrics),
+              syncedLyrics: null,
+              trackName: data.trackName || data.name || cand.title,
+              artistName: data.artistName || cand.artist,
+              source: 'lrclib_exact',
+            };
+          } else if (ok) {
             return {
               plainLyrics: data.plainLyrics || null,
               syncedLyrics: data.syncedLyrics || null,
@@ -326,7 +337,7 @@ export async function fetchLyricsFromLrcLib(
     }
   }
 
-  if (rateLimited) return null;
+  if (rateLimited) return textOnly;
 
   // 2. Multi-candidate structured & fallback search with strict scoring threshold
   const structuredQueries: Array<{ track_name: string; artist_name?: string }> = [];
@@ -368,7 +379,15 @@ export async function fetchLyricsFromLrcLib(
             targetDuration,
             groundTruthLyrics
           );
-          if (ranked && (ranked.syncedLyrics || ranked.plainLyrics)) {
+          if (ranked && !(ranked.syncedLyrics && isSameVersion(ranked.duration, targetDuration))) {
+            textOnly ||= {
+              plainLyrics: ranked.plainLyrics || toPlainLyrics(ranked.syncedLyrics),
+              syncedLyrics: null,
+              trackName: ranked.trackName || ranked.name || cleanTitle,
+              artistName: ranked.artistName || cleanArtist,
+              source: 'lrclib_search',
+            };
+          } else if (ranked) {
             return {
               plainLyrics: ranked.plainLyrics || null,
               syncedLyrics: ranked.syncedLyrics || null,
@@ -407,7 +426,15 @@ export async function fetchLyricsFromLrcLib(
               targetDuration,
               groundTruthLyrics
             );
-            if (ranked && (ranked.syncedLyrics || ranked.plainLyrics)) {
+            if (ranked && !(ranked.syncedLyrics && isSameVersion(ranked.duration, targetDuration))) {
+              textOnly ||= {
+                plainLyrics: ranked.plainLyrics || toPlainLyrics(ranked.syncedLyrics),
+                syncedLyrics: null,
+                trackName: ranked.trackName || ranked.name || cleanTitle,
+                artistName: ranked.artistName || cleanArtist,
+                source: 'lrclib_search',
+              };
+            } else if (ranked) {
               return {
                 plainLyrics: ranked.plainLyrics || null,
                 syncedLyrics: ranked.syncedLyrics || null,
@@ -424,7 +451,12 @@ export async function fetchLyricsFromLrcLib(
     }
   }
 
-  return null;
+  return textOnly;
+}
+
+function toPlainLyrics(synced?: string | null): string | null {
+  const text = (synced || '').replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]\s?/g, '').trim();
+  return text || null;
 }
 
 /**
@@ -457,7 +489,8 @@ function rankLyricsResults(
     if (targetDuration && targetDuration > 0 && item.duration && item.duration > 0) {
       const diff = Math.abs(item.duration - targetDuration);
       if (diff > 28) continue; // Reject wrong song length / remix mismatch
-      if (diff <= 4) durationScore = 25;
+      if (diff <= 2) durationScore = 34;
+      else if (diff <= 4) durationScore = 25;
       else if (diff <= 12) durationScore = 14;
       else durationScore = 2;
     }
@@ -483,7 +516,7 @@ function rankLyricsResults(
     }
 
     let formatScore = 0;
-    if (item.syncedLyrics && item.syncedLyrics.length > 50) {
+    if (item.syncedLyrics && item.syncedLyrics.length > 50 && isSameVersion(item.duration, targetDuration)) {
       formatScore = 22;
     } else if (item.plainLyrics) {
       formatScore = 8;
@@ -548,6 +581,8 @@ export async function fetchLyricsFromNetEase(
       const titleScore = computeTitleScore(cleanTitle, sTitle);
       if (titleScore < 0) continue;
       if (hasVersionMismatch(title, sTitle)) continue;
+
+      if (!isSameVersion((s.duration || 0) / 1000, targetDuration)) continue;
 
       let durationScore = 0;
       if (targetDuration && targetDuration > 0 && s.duration && s.duration > 0) {
