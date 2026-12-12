@@ -20,6 +20,8 @@ export interface PosterCard {
   theme: CardTheme;
   /** Draw the card over the person instead of behind */
   inFront: boolean;
+  /** Stacking order among the cards, higher is on top */
+  layer: number;
 }
 
 export type CardLayout = Pick<PosterCard, 'x' | 'y' | 'size' | 'tiltY' | 'tiltX' | 'rotate'>;

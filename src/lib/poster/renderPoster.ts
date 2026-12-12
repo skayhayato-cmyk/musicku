@@ -31,6 +31,11 @@ export function getCardShape(card: PosterCard, width: number, height: number) {
   return { project, outline: projectOutline(project, cardWidth, cardHeight, radius), cardWidth };
 }
 
+/** Bottom to top: cards behind the person, then cards in front */
+export function stackOrder(cards: PosterCard[]) {
+  return [...cards].sort((a, b) => Number(a.inFront) - Number(b.inFront) || a.layer - b.layer);
+}
+
 /** The photo and its cutout share this placement, so the person lines up with themselves */
 function drawPhoto(ctx: CanvasRenderingContext2D, image: ImageBitmap, scene: PosterScene) {
   const scale = Math.max(scene.width / image.width, scene.height / image.height) * scene.photoZoom;
@@ -41,8 +46,73 @@ function drawPhoto(ctx: CanvasRenderingContext2D, image: ImageBitmap, scene: Pos
   ctx.drawImage(image, x, y, w, h);
 }
 
-function drawCardLayer(ctx: CanvasRenderingContext2D, scene: PosterScene, index: number) {
-  const card = scene.cards[index];
+// Dragging a card redraws the poster on every frame. Scaling the photo and warping a card are
+// the slow parts, so both are drawn once and then only copied.
+const photoLayers = new WeakMap<ImageBitmap, Map<number, { key: string; canvas: HTMLCanvasElement }>>();
+
+function photoLayer(image: ImageBitmap, scene: PosterScene, outputScale: number) {
+  const key = [scene.width, scene.height, scene.photoZoom, scene.photoShift].join();
+  const byScale = photoLayers.get(image) ?? new Map();
+  photoLayers.set(image, byScale);
+  let layer = byScale.get(outputScale);
+  if (layer?.key !== key) {
+    const canvas = layer?.canvas ?? document.createElement('canvas');
+    canvas.width = Math.round(scene.width * outputScale);
+    canvas.height = Math.round(scene.height * outputScale);
+    const ctx = canvas.getContext('2d')!;
+    ctx.setTransform(outputScale, 0, 0, outputScale, 0, 0);
+    ctx.imageSmoothingQuality = 'high';
+    drawPhoto(ctx, image, scene);
+    layer = { key, canvas };
+    byScale.set(outputScale, layer);
+  }
+  return layer!.canvas;
+}
+
+interface Sprite {
+  key: string;
+  canvas: HTMLCanvasElement;
+  /** Top left corner, relative to the center of the card */
+  left: number;
+  top: number;
+}
+
+const cardSprites = new WeakMap<HTMLCanvasElement, Map<number, Sprite>>();
+
+/** A finished card with shadow and sparkle. It looks the same wherever the card is moved. */
+function cardSprite(scene: PosterScene, card: PosterCard, texture: HTMLCanvasElement, outputScale: number) {
+  const key = [scene.width, scene.height, card.size, card.tiltX, card.tiltY, card.rotate, card.theme, scene.sparkle].join();
+  const byScale = cardSprites.get(texture) ?? new Map<number, Sprite>();
+  cardSprites.set(texture, byScale);
+  const known = byScale.get(outputScale);
+  if (known?.key === key) return known;
+
+  const centered = { ...card, x: 0, y: 0 };
+  const { outline, cardWidth } = getCardShape(centered, scene.width, scene.height);
+  const margin = cardWidth * 0.25;
+  const xs = outline.map(([x]) => x);
+  const ys = outline.map(([, y]) => y);
+  const left = Math.floor(Math.min(...xs) - margin);
+  const top = Math.floor(Math.min(...ys) - margin);
+  const canvas = known?.canvas ?? document.createElement('canvas');
+  canvas.width = Math.ceil((Math.max(...xs) + margin - left) * outputScale);
+  canvas.height = Math.ceil((Math.max(...ys) + margin - top) * outputScale);
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(outputScale, 0, 0, outputScale, -left * outputScale, -top * outputScale);
+  ctx.imageSmoothingQuality = 'high';
+  drawCardLayer(ctx, scene, centered, texture);
+
+  const sprite = { key, canvas, left, top };
+  byScale.set(outputScale, sprite);
+  return sprite;
+}
+
+function drawCardLayer(
+  ctx: CanvasRenderingContext2D,
+  scene: PosterScene,
+  card: PosterCard,
+  texture: HTMLCanvasElement
+) {
   const { project, outline, cardWidth } = getCardShape(card, scene.width, scene.height);
   const scale = ctx.getTransform().a;
 
@@ -59,7 +129,7 @@ function drawCardLayer(ctx: CanvasRenderingContext2D, scene: PosterScene, index:
 
   ctx.save();
   ctx.globalAlpha = card.theme === 'glass' ? 0.93 : 1;
-  drawWarped(ctx, scene.textures[index], project);
+  drawWarped(ctx, texture, project);
   ctx.restore();
 
   if (scene.sparkle) {
@@ -118,7 +188,7 @@ export function renderPoster(canvas: HTMLCanvasElement, scene: PosterScene, outp
   ctx.imageSmoothingQuality = 'high';
 
   if (scene.photo) {
-    drawPhoto(ctx, scene.photo, scene);
+    ctx.drawImage(photoLayer(scene.photo, scene, outputScale), 0, 0, scene.width, scene.height);
   } else {
     const gradient = ctx.createLinearGradient(0, 0, scene.width, scene.height);
     gradient.addColorStop(0, '#1b2c4d');
@@ -127,9 +197,25 @@ export function renderPoster(canvas: HTMLCanvasElement, scene: PosterScene, outp
     ctx.fillRect(0, 0, scene.width, scene.height);
   }
 
-  scene.cards.forEach((card, i) => !card.inFront && drawCardLayer(ctx, scene, i));
-  if (scene.cutout) drawPhoto(ctx, scene.cutout, scene);
-  scene.cards.forEach((card, i) => card.inFront && drawCardLayer(ctx, scene, i));
+  const drawCards = (inFront: boolean) =>
+    stackOrder(scene.cards)
+      .filter((card) => card.inFront === inFront)
+      .forEach((card) => {
+        const sprite = cardSprite(scene, card, scene.textures[scene.cards.indexOf(card)], outputScale);
+        ctx.drawImage(
+          sprite.canvas,
+          card.x * scene.width + sprite.left,
+          card.y * scene.height + sprite.top,
+          sprite.canvas.width / outputScale,
+          sprite.canvas.height / outputScale
+        );
+      });
+
+  drawCards(false);
+  if (scene.cutout) {
+    ctx.drawImage(photoLayer(scene.cutout, scene, outputScale), 0, 0, scene.width, scene.height);
+  }
+  drawCards(true);
 
   drawBrand(ctx, scene);
 }

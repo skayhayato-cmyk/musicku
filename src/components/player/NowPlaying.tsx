@@ -237,6 +237,8 @@ export const NowPlaying: React.FC = () => {
                   ? 'AppleCloud · Latar Belakang Aktif'
                   : streamSource === 'audius-mp3'
                   ? 'Cloud Stream · Latar Belakang Aktif'
+                  : streamSource === 'ytmusic-iframe'
+                  ? 'YouTube · Layar Harus Menyala'
                   : 'Sedang Diputar'}
               </span>
               <span className="font-display text-xs sm:text-sm font-bold text-white tracking-tight truncate w-full">

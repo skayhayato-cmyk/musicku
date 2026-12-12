@@ -1,14 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eraser, ImagePlus, Loader2, RotateCcw, Share2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Download,
+  Eraser,
+  ImagePlus,
+  Loader2,
+  Play,
+  RotateCcw,
+  Share2,
+} from 'lucide-react';
 import { SongPicker } from '../components/poster/SongPicker';
 import { drawCard } from '../lib/poster/drawCard';
 import { getCoverSrc, loadImage, preparePhoto } from '../lib/poster/images';
 import { isInPolygon, Point } from '../lib/poster/perspective';
 import { removePhotoBackground } from '../lib/poster/removeBg';
-import { getCardShape, PosterScene, renderPoster } from '../lib/poster/renderPoster';
+import { getCardShape, PosterScene, renderPoster, stackOrder } from '../lib/poster/renderPoster';
 import { CardTheme, getCardLayout, POSTER_SIZES, PosterCard, PosterRatio } from '../lib/poster/types';
 import { getSongDisplayMeta } from '../lib/utils';
-import { usePosterStore } from '../store/posterStore';
+import { usePlayerStore } from '../store/playerStore';
+import { findNeighbour, usePosterStore } from '../store/posterStore';
 import { useUIStore } from '../store/uiStore';
 
 const PREVIEW_SCALE = 0.6;
@@ -57,7 +68,10 @@ export const Poster: React.FC = () => {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textureCache = useRef(new Map<string, HTMLCanvasElement>());
-  const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
+  // While a card is dragged its position lives here, so the page does not re-render every frame
+  const drag = useRef<{ id: number; dx: number; dy: number; x: number; y: number } | null>(null);
+  const frame = useRef(0);
+  const latestScene = useRef<PosterScene | null>(null);
 
   const [assets, setAssets] = useState<{
     textures: HTMLCanvasElement[];
@@ -108,51 +122,92 @@ export const Poster: React.FC = () => {
       ? { ...size, photo, cutout, photoZoom, photoShift, cards, sparkle, ...assets }
       : null;
 
-  useEffect(() => {
-    if (!scene || !canvasRef.current) return;
-    const frame = requestAnimationFrame(() =>
-      renderPoster(canvasRef.current!, scene, PREVIEW_SCALE)
-    );
-    return () => cancelAnimationFrame(frame);
-  });
+  latestScene.current = scene;
 
-  const toPoster = (e: React.PointerEvent): Point => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  /** Draws at most once per screen refresh, with the dragged card where the finger is */
+  const requestDraw = () => {
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      const current = latestScene.current;
+      const moving = drag.current;
+      if (!current || !canvasRef.current) return;
+      const shown = moving
+        ? { ...current, cards: current.cards.map((c) => (c.id === moving.id ? { ...c, x: moving.x, y: moving.y } : c)) }
+        : current;
+      renderPoster(canvasRef.current, shown, PREVIEW_SCALE);
+    });
+  };
+
+  useEffect(requestDraw);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    },
+    []
+  );
+
+  const toPoster = (clientX: number, clientY: number): Point => {
+    const rect = canvasRef.current!.getBoundingClientRect();
     return [
-      ((e.clientX - rect.left) / rect.width) * size.width,
-      ((e.clientY - rect.top) / rect.height) * size.height,
+      ((clientX - rect.left) / rect.width) * size.width,
+      ((clientY - rect.top) / rect.height) * size.height,
     ];
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const point = toPoster(e);
-    // Topmost first: cards in front are drawn last
-    const hit = [...cards]
-      .sort((a, b) => Number(a.inFront) - Number(b.inFront))
+  // Topmost first
+  const cardAt = (point: Point) =>
+    stackOrder(cards)
       .reverse()
       .find((c) => isInPolygon(point, getCardShape(c, size.width, size.height).outline));
+
+  // Touching a card must not scroll the page, swiping anywhere else on the poster still does
+  const holdScroll = useRef<(e: TouchEvent) => void>(() => {});
+  holdScroll.current = (e) => {
+    const touch = e.touches[0];
+    if (touch && cardAt(toPoster(touch.clientX, touch.clientY))) e.preventDefault();
+  };
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    const listener = (e: TouchEvent) => holdScroll.current(e);
+    canvas.addEventListener('touchstart', listener, { passive: false });
+    return () => canvas.removeEventListener('touchstart', listener);
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const point = toPoster(e.clientX, e.clientY);
+    const hit = cardAt(point);
     if (!hit) return;
     set({ selected: hit.id });
     drag.current = {
       id: hit.id,
       dx: hit.x - point[0] / size.width,
       dy: hit.y - point[1] / size.height,
+      x: hit.x,
+      y: hit.y,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drag.current) return;
-    const [x, y] = toPoster(e);
+    const [x, y] = toPoster(e.clientX, e.clientY);
     const clamp = (v: number) => Math.min(1, Math.max(0, v));
-    poster.updateCard(drag.current.id, {
-      x: clamp(x / size.width + drag.current.dx),
-      y: clamp(y / size.height + drag.current.dy),
-    });
+    drag.current.x = clamp(x / size.width + drag.current.dx);
+    drag.current.y = clamp(y / size.height + drag.current.dy);
+    requestDraw();
   };
 
   const endDrag = () => {
+    const moved = drag.current;
     drag.current = null;
+    if (moved) poster.updateCard(moved.id, { x: moved.x, y: moved.y });
+  };
+
+  const playCard = () => {
+    const songs = cards.flatMap((c) => (c.song ? [c.song] : []));
+    if (card.song) usePlayerStore.getState().playSong(card.song, songs);
   };
 
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -228,7 +283,7 @@ export const Poster: React.FC = () => {
             onPointerMove={handlePointerMove}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
-            className="max-w-full max-h-[68vh] w-auto rounded-3xl border border-white/15 touch-none select-none"
+            className="max-w-full max-h-[68vh] w-auto rounded-3xl border border-white/15 touch-pan-y select-none"
             style={{ aspectRatio: `${size.width} / ${size.height}` }}
           />
         </div>
@@ -294,6 +349,35 @@ export const Poster: React.FC = () => {
             </div>
 
             <SongPicker key={card.id} onPick={(song) => poster.setSong(card.id, song)} />
+            {card.song && (
+              <button type="button" onClick={playCard} className={`${chip(false)} inline-flex items-center gap-2`}>
+                <Play className="w-4 h-4 fill-current" /> Putar lagu kartu ini
+              </button>
+            )}
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-white/75 w-24">Posisi</span>
+              <button type="button" onClick={() => update({ inFront: true })} className={chip(card.inFront)}>
+                Depan
+              </button>
+              <button type="button" onClick={() => update({ inFront: false })} className={chip(!card.inFront)}>
+                Belakang
+              </button>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-white/75 w-24">Tumpukan</span>
+              <button type="button" disabled={!findNeighbour(cards, card, 1)} onClick={() => poster.moveLayer(card.id, 1)} className={`${chip(false)} inline-flex items-center gap-1.5 disabled:opacity-40`}>
+                <ArrowUp className="w-4 h-4" /> Naik
+              </button>
+              <button type="button" disabled={!findNeighbour(cards, card, -1)} onClick={() => poster.moveLayer(card.id, -1)} className={`${chip(false)} inline-flex items-center gap-1.5 disabled:opacity-40`}>
+                <ArrowDown className="w-4 h-4" /> Turun
+              </button>
+            </div>
+            {!cutout && (
+              <p className="text-xs text-white/55">
+                Depan atau belakang objek baru kelihatan setelah background foto dihapus.
+              </p>
+            )}
 
             <Slider label="Ukuran" value={card.size} min={0.18} max={0.7} step={0.01} onChange={(v) => update({ size: v })} />
             <Slider label="Miring samping" value={card.tiltY} min={-45} max={45} onChange={(v) => update({ tiltY: v })} />
@@ -309,11 +393,7 @@ export const Poster: React.FC = () => {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center gap-2 text-xs text-white/75">
-                <input type="checkbox" checked={card.inFront} onChange={(e) => update({ inFront: e.target.checked })} />
-                Taruh di depan objek
-              </label>
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => update(getCardLayout(count, card.id, ratio))}

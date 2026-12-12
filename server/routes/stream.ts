@@ -3,7 +3,7 @@ import { Readable } from 'stream';
 import play from 'play-dl';
 import CryptoJS from 'crypto-js';
 import { handleSong } from '../handlers.js';
-import { isSameVersion } from '../version.js';
+import { isSameVersion, SYNC_TOLERANCE_SEC } from '../version.js';
 
 const router = Router();
 
@@ -131,7 +131,8 @@ function normalizeMusicText(str: string): string {
 // Re-uploads that are a different take on the song. Accepted only when the request names them too.
 const VARIANT_WORDS = [
   /karaoke/, /instrumental/, /tribute/, /piano version/, /\bcover\b/, /remix/, /sped ?up/,
-  /slowed/, /reverb/, /nightcore/, /\b8d\b/, /commentary/, /reaction/,
+  /slowed/, /reverb/, /nightcore/, /\b8d\b/, /commentary/, /reaction/, /\blive\b/, /mashup/,
+  /medley/, /acoustic|akustik/,
 ];
 
 /** True when the uploader is the artist, not someone who only mentions the artist in the title */
@@ -145,30 +146,47 @@ function isByArtist(reqArtist: string, uploader: string): boolean {
   );
 }
 
-function isStrictSongMatch(
+/** 2: the artist's own upload, 1: someone else's copy of the same recording, 0: not this song */
+function matchSong(
   reqTitle: string,
   reqArtist: string | undefined,
   candTitle: string,
-  candArtist: string
-): boolean {
+  uploader: string,
+  candidateSec?: number | string,
+  expectedSec?: number
+): 0 | 1 | 2 {
   const rawCandTitle = (candTitle || '').toLowerCase();
   const rawReqTitle = (reqTitle || '').toLowerCase();
-  if (VARIANT_WORDS.some((w) => w.test(rawCandTitle) && !w.test(rawReqTitle))) return false;
-
-  // Without the artist there is no way to tell an original from a re-upload
-  if (!reqArtist || !isByArtist(reqArtist, candArtist)) return false;
+  if (VARIANT_WORDS.some((w) => w.test(rawCandTitle) && !w.test(rawReqTitle))) return 0;
+  if (!isSameVersion(candidateSec, expectedSec)) return 0;
 
   const normReqTitle = normalizeMusicText(reqTitle);
   const normCandTitle = normalizeMusicText(candTitle);
-  if (!normReqTitle || !normCandTitle) return false;
-  if (normReqTitle === normCandTitle) return true;
+  // Without the artist there is no way to tell which song this is
+  if (!reqArtist || !normReqTitle || !normCandTitle) return 0;
 
   const reqTitleWords = normReqTitle.split(' ').filter((w) => w.length > 1);
-  if (reqTitleWords.length === 0) return false;
-
-  // For short titles (1-2 words), 100% of words must match. For longer, at least 75%.
   const matching = reqTitleWords.filter((w) => normCandTitle.includes(w));
-  return matching.length / reqTitleWords.length >= (reqTitleWords.length <= 2 ? 1 : 0.75);
+  const sameTitle =
+    normReqTitle === normCandTitle ||
+    (reqTitleWords.length > 0 &&
+      matching.length / reqTitleWords.length >= (reqTitleWords.length <= 2 ? 1 : 0.75));
+  if (!sameTitle) return 0;
+
+  if (isByArtist(reqArtist, uploader)) return 2;
+
+  // A copy must name the artist and have almost exactly the same length, so the lyrics still line up
+  const drift = Math.abs(Number(candidateSec) - Number(expectedSec));
+  if (!(drift <= COPY_TOLERANCE_SEC)) return 0;
+  return isByArtist(reqArtist, rawCandTitle.replace(/[()\[\]]/g, ' ')) ? 1 : 0;
+}
+
+const COPY_TOLERANCE_SEC = Math.min(2, SYNC_TOLERANCE_SEC);
+
+interface AudioMatch {
+  streamUrl: string;
+  mimeType: string;
+  official: boolean;
 }
 
 /**
@@ -179,7 +197,7 @@ async function resolveJioSaavnStream(
   title?: string,
   artist?: string,
   expectedDuration?: number
-): Promise<{ streamUrl: string; mimeType: string } | null> {
+): Promise<AudioMatch | null> {
   if (!title) return null;
 
   const cleanTitle = normalizeMusicText(title);
@@ -207,13 +225,11 @@ async function resolveJioSaavnStream(
       const results = data.results || [];
       for (const item of results) {
         if (!item.encrypted_media_url) continue;
-        if (!isSameVersion(item.duration, expectedDuration)) continue;
-
         const candTitle = item.title || item.song || '';
         const candArtist = [item.primary_artists, item.singers].filter(Boolean).join(', ');
 
         // Strict verification: Ensure candidate title and artist genuinely match requested song
-        if (!isStrictSongMatch(title, artist, candTitle, candArtist)) {
+        if (matchSong(title, artist, candTitle, candArtist, item.duration, expectedDuration) !== 2) {
           continue;
         }
 
@@ -223,6 +239,7 @@ async function resolveJioSaavnStream(
           return {
             streamUrl: url320,
             mimeType: 'audio/mp4',
+            official: true,
           };
         }
       }
@@ -272,7 +289,7 @@ async function resolveSoundCloudStream(
   title?: string,
   artist?: string,
   expectedDuration?: number
-): Promise<{ streamUrl: string; mimeType: string } | null> {
+): Promise<AudioMatch | null> {
   if (!title) return null;
   const cleanTitle = normalizeMusicText(title);
   if (!cleanTitle) return null;
@@ -288,20 +305,14 @@ async function resolveSoundCloudStream(
       limit: 8,
     });
 
-    // Rank matched tracks by duration closeness when expectedDuration is known
+    // The artist's own upload first, then the copy whose length is closest
+    const rank = (t: any) =>
+      matchSong(title, artist, t.name || '', t.user?.name || '', t.durationInSec, expectedDuration);
+    const drift = (t: any) =>
+      expectedDuration && t.durationInSec ? Math.abs(t.durationInSec - expectedDuration) : 0;
     const candidates = results
-      .filter((track: any) => {
-        if (!track?.formats?.length) return false;
-        const candTitle = track.name || '';
-        const candArtist = track.user?.name || '';
-        if (!isStrictSongMatch(title, artist, candTitle, candArtist)) return false;
-        if (!isSameVersion(track.durationInSec, expectedDuration)) return false;
-        return true;
-      })
-      .sort((a: any, b: any) => {
-        if (!expectedDuration || !a.durationInSec || !b.durationInSec) return 0;
-        return Math.abs(a.durationInSec - expectedDuration) - Math.abs(b.durationInSec - expectedDuration);
-      });
+      .filter((track: any) => track?.formats?.length && rank(track) > 0)
+      .sort((a: any, b: any) => rank(b) - rank(a) || drift(a) - drift(b));
 
     for (const track of candidates) {
       const prog = track.formats.find(
@@ -320,6 +331,7 @@ async function resolveSoundCloudStream(
           return {
             streamUrl,
             mimeType: prog.format?.mime_type || 'audio/mpeg',
+            official: rank(track) === 2,
           };
         }
       } catch {
@@ -340,7 +352,7 @@ async function resolveAudiusStream(
   title?: string,
   artist?: string,
   expectedDuration?: number
-): Promise<{ streamUrl: string; mimeType: string } | null> {
+): Promise<AudioMatch | null> {
   if (!title) return null;
   const cleanTitle = normalizeMusicText(title);
   if (!cleanTitle) return null;
@@ -355,16 +367,19 @@ async function resolveAudiusStream(
     if (!res.ok) return null;
     const json = await res.json();
     const tracks = json?.data || [];
-    for (const track of tracks.slice(0, 6)) {
-      if (!track?.id || track?.is_streamable === false) continue;
-      if (!isSameVersion(track.duration, expectedDuration)) continue;
-      const candTitle = track.title || '';
-      const candArtist = track.user?.name || track.user?.handle || '';
-      if (!isStrictSongMatch(title, artist, candTitle, candArtist)) continue;
+    const ranked = tracks
+      .filter((t: any) => t?.id && t?.is_streamable !== false)
+      .map((t: any) => ({
+        id: t.id,
+        rank: matchSong(title, artist, t.title || '', t.user?.name || t.user?.handle || '', t.duration, expectedDuration),
+      }))
+      .filter((t: any) => t.rank > 0)
+      .sort((a: any, b: any) => b.rank - a.rank);
+    for (const track of ranked.slice(0, 3)) {
       const streamUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(track.id)}/stream?app_name=nexamusic`;
       const ok = await verifyStreamPlayable(streamUrl);
       if (ok) {
-        return { streamUrl, mimeType: 'audio/mpeg' };
+        return { streamUrl, mimeType: 'audio/mpeg', official: track.rank === 2 };
       }
     }
   } catch {
@@ -442,7 +457,8 @@ async function tryPipedInstance(
 }
 
 // The player starts YouTube when nothing is found, so a slow source must not hold the song back
-const RESOLVE_BUDGET_MS = 2500;
+const RESOLVE_BUDGET_MS = 2800;
+const CATALOG_TIMEOUT_MS = 2400;
 
 export function resolveAudioStream(
   videoId: string,
@@ -496,68 +512,41 @@ async function findAudioStream(
     }
   }
 
-  // 2. High-speed JioSaavn direct 320kbps MP4/AAC stream (~200ms)
+  // 2. JioSaavn, SoundCloud and Audius, asked at once
   if (resolvedTitle) {
-    // Ask all catalogs at once, then take the answers in order of preference
     const args = [resolvedTitle, resolvedArtist, resolvedDuration] as const;
-    const saavnLookup = resolveJioSaavnStream(...args).catch(() => null);
-    const scLookup = resolveSoundCloudStream(...args).catch(() => null);
-    const audiusLookup = resolveAudiusStream(...args).catch(() => null);
+    const lookups = [
+      { source: 'applecloud-aac', ttlMin: 360, find: resolveJioSaavnStream(...args) },
+      { source: 'applecloud-mp3', ttlMin: 45, find: resolveSoundCloudStream(...args) },
+      { source: 'audius-mp3', ttlMin: 60, find: resolveAudiusStream(...args) },
+    ].map(({ source, ttlMin, find }) => {
+      // One slow catalog must not cost us the answers of the others
+      const inTime = Promise.race([
+        find.catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), CATALOG_TIMEOUT_MS)),
+      ]);
+      return inTime.then((match) => (match ? { ...match, source, ttlMin } : null));
+    });
 
-    try {
-      const saavnResult = await saavnLookup;
-      if (saavnResult) {
-        if (videoId) {
-          streamCache.set(videoId, {
-            streamUrl: saavnResult.streamUrl,
-            proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(saavnResult.streamUrl)}&id=${videoId}`,
-            mimeType: saavnResult.mimeType,
-            source: 'applecloud-aac',
-            expireAt: Date.now() + 6 * 60 * 60 * 1000,
-          });
-        }
-        return { ...saavnResult, source: 'applecloud-aac' };
-      }
-    } catch {
-      // ignore
+    // An official JioSaavn hit needs no comparison, otherwise an official upload beats a copy
+    let found = await lookups[0];
+    if (!found) {
+      const rest = (await Promise.all(lookups.slice(1))).filter((m) => m !== null);
+      found = rest.find((m) => m.official) || rest[0] || null;
     }
 
-    // 3. Fast SoundCloud progressive MP3 stream (~400ms, broad Indonesian & global catalog)
-    try {
-      const scResult = await scLookup;
-      if (scResult) {
-        if (videoId) {
-          streamCache.set(videoId, {
-            streamUrl: scResult.streamUrl,
-            proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(scResult.streamUrl)}&id=${videoId}`,
-            mimeType: scResult.mimeType,
-            source: 'applecloud-mp3',
-            expireAt: Date.now() + 45 * 60 * 1000,
-          });
-        }
-        return { ...scResult, source: 'applecloud-mp3' };
+    if (found) {
+      const { streamUrl, mimeType, source, ttlMin } = found;
+      if (videoId) {
+        streamCache.set(videoId, {
+          streamUrl,
+          proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(streamUrl)}&id=${videoId}`,
+          mimeType,
+          source,
+          expireAt: Date.now() + ttlMin * 60 * 1000,
+        });
       }
-    } catch {
-      // ignore
-    }
-
-    // 4. Strict title+artist Audius catalog fallback
-    try {
-      const audiusResult = await audiusLookup;
-      if (audiusResult) {
-        if (videoId) {
-          streamCache.set(videoId, {
-            streamUrl: audiusResult.streamUrl,
-            proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(audiusResult.streamUrl)}&id=${videoId}`,
-            mimeType: audiusResult.mimeType,
-            source: 'audius-mp3',
-            expireAt: Date.now() + 60 * 60 * 1000,
-          });
-        }
-        return { ...audiusResult, source: 'audius-mp3' };
-      }
-    } catch {
-      // ignore
+      return { streamUrl, mimeType, source };
     }
   }
 
@@ -747,6 +736,8 @@ const handleAudioProxy = async (req: Request, res: Response): Promise<void> => {
 
     if (upstreamRes.body) {
       const stream = Readable.fromWeb(upstreamRes.body as any);
+      // Skipping a song aborts the download. Without a listener that would stop the whole server.
+      stream.on('error', () => res.destroy());
       stream.pipe(res);
     } else {
       res.end();

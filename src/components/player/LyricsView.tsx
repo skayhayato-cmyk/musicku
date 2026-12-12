@@ -99,8 +99,22 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
 
   const currentVideoId = currentSong?.videoId;
 
+  const changeOffset = (next: number) => {
+    const value = parseFloat(next.toFixed(1));
+    setSyncOffset(value);
+    if (!currentVideoId) return;
+    try {
+      if (value) localStorage.setItem(`vs_lyric_offset_${currentVideoId}`, String(value));
+      else localStorage.removeItem(`vs_lyric_offset_${currentVideoId}`);
+    } catch {}
+  };
+
   useEffect(() => {
-    setSyncOffset(0);
+    let saved = 0;
+    try {
+      saved = Number(localStorage.getItem(`vs_lyric_offset_${currentVideoId}`)) || 0;
+    } catch {}
+    setSyncOffset(saved);
     setUserHasScrolled(false);
     setIsAutoScroll(true);
   }, [currentVideoId]);
@@ -300,19 +314,19 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
           <span className="text-[11px] text-white/65">Kalibrasi Waktu Lirik:</span>
           <div className="flex items-center gap-1.5 font-mono-tabular font-bold">
             <button
-              onClick={() => setSyncOffset((prev) => parseFloat((prev - 0.5).toFixed(1)))}
+              onClick={() => changeOffset(syncOffset - 0.5)}
               className="px-2.5 py-1 rounded-full ios-pill"
             >
               -0.5s
             </button>
             <button
-              onClick={() => setSyncOffset(0)}
+              onClick={() => changeOffset(0)}
               className="px-2.5 py-1 rounded-full bg-white text-[#070a12] text-[11px]"
             >
               Pas ({syncOffset > 0 ? `+${syncOffset}` : syncOffset}s)
             </button>
             <button
-              onClick={() => setSyncOffset((prev) => parseFloat((prev + 0.5).toFixed(1)))}
+              onClick={() => changeOffset(syncOffset + 0.5)}
               className="px-2.5 py-1 rounded-full ios-pill"
             >
               +0.5s

@@ -10,7 +10,14 @@ function createCard(id: number, count: number, ratio: PosterRatio): PosterCard {
     progress: [0.42, 0.63, 0.55, 0.37][id],
     theme: 'dark',
     inFront: false,
+    layer: id,
   };
+}
+
+export function findNeighbour(cards: PosterCard[], card: PosterCard, direction: 1 | -1) {
+  return cards
+    .filter((c) => c.inFront === card.inFront && (c.layer - card.layer) * direction > 0)
+    .sort((a, b) => (a.layer - b.layer) * direction)[0];
 }
 
 interface PosterState {
@@ -27,6 +34,8 @@ interface PosterState {
   set: (values: Partial<Omit<PosterState, 'set'>>) => void;
   updateCard: (id: number, values: Partial<PosterCard>) => void;
   setSong: (id: number, song: Song) => void;
+  /** Swap places with the next card above (1) or below (-1) on the same side of the person */
+  moveLayer: (id: number, direction: 1 | -1) => void;
   setLayout: (count: number, ratio: PosterRatio) => void;
 }
 
@@ -49,6 +58,17 @@ export const usePosterStore = create<PosterState>((set) => ({
     set((state) => ({
       cards: state.cards.map((c) => (c.id === id ? { ...c, song } : c)),
     })),
+  moveLayer: (id, direction) =>
+    set((state) => {
+      const card = state.cards[id];
+      const other = findNeighbour(state.cards.slice(0, state.count), card, direction);
+      if (!other) return {};
+      return {
+        cards: state.cards.map((c) =>
+          c.id === id ? { ...c, layer: other.layer } : c.id === other.id ? { ...c, layer: card.layer } : c
+        ),
+      };
+    }),
   setLayout: (count, ratio) =>
     set((state) => ({
       count,

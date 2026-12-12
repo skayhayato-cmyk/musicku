@@ -30,7 +30,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({ onPick }) => {
       try {
         const data = await api.search(text, 'songs');
         if (cancelled) return;
-        setResults(data.songs.slice(0, 8));
+        setResults(data.songs);
         setStatus(data.songs.length ? '' : 'Lagu tidak ditemukan');
       } catch {
         if (!cancelled) setStatus('Pencarian gagal, coba lagi');
@@ -79,8 +79,12 @@ export const SongPicker: React.FC<SongPickerProps> = ({ onPick }) => {
 
       {status && <p className="text-xs text-white/55 px-2">{status}</p>}
 
+      {query && results.length > 0 && !status && (
+        <p className="text-xs text-white/55 px-2">{results.length} lagu dari YouTube Music</p>
+      )}
+
       {results.length > 0 && query && (
-        <ul className="max-h-64 overflow-y-auto space-y-1">
+        <ul className="max-h-80 overflow-y-auto space-y-1">
           {results.map((song) => {
             const meta = getSongDisplayMeta(song);
             return (
@@ -96,10 +100,15 @@ export const SongPicker: React.FC<SongPickerProps> = ({ onPick }) => {
                     referrerPolicy="no-referrer"
                     className="w-11 h-11 rounded-xl object-cover shrink-0"
                   />
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold truncate">{meta.title}</span>
                     <span className="block text-xs text-white/55 truncate">{meta.artist}</span>
                   </span>
+                  {song.duration ? (
+                    <span className="text-xs text-white/45 shrink-0">
+                      {Math.floor(song.duration / 60)}:{String(song.duration % 60).padStart(2, '0')}
+                    </span>
+                  ) : null}
                 </button>
               </li>
             );

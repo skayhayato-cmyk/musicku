@@ -99,6 +99,7 @@ class AudioEngine {
   private currentStreamSource: string | null = null;
   private preloadedIds: Set<string> = new Set();
   private playRequest = 0;
+  private lookups = new Map<string, { data: Promise<any>; at: number }>();
   private autoResumeTimers: number[] = [];
   private autoResumeWatchdog: number | null = null;
   private mediaSessionCallbacks: {
@@ -199,6 +200,7 @@ class AudioEngine {
       this.nativeAudio.addEventListener('error', (e) => {
         if (this.isUsingNativeStream && this.currentSong) {
           console.warn('[AudioEngine] Native stream error, falling back to YouTube iframe engine:', e);
+          this.lookups.delete(this.currentSong.videoId);
           this.fallbackToIframe(this.currentSong);
         }
       });
@@ -757,6 +759,24 @@ class AudioEngine {
     }
   }
 
+  /** Where to get the audio of a song. Kept for a while so a song change in the background is immediate. */
+  private lookupStream(song: Song): Promise<any> {
+    const known = this.lookups.get(song.videoId);
+    if (known && Date.now() - known.at < 10 * 60 * 1000) return known.data;
+
+    const { title: songTitle, artist: songArtist } = getSongDisplayMeta(song);
+    const durationParam = song.duration ? `&duration=${Math.round(song.duration)}` : '';
+    const data = fetch(
+      `/api/ytmusic/stream/${encodeURIComponent(song.videoId)}?title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}${durationParam}`,
+      { signal: AbortSignal.timeout(3800) }
+    ).then((res) => (res.ok ? res.json() : null));
+
+    if (this.lookups.size > 60) this.lookups.clear();
+    this.lookups.set(song.videoId, { data, at: Date.now() });
+    data.catch(() => this.lookups.delete(song.videoId));
+    return data;
+  }
+
   public async playSong(song: Song) {
     // Only the newest request may start audio; a slow lookup for a skipped song must not
     const request = ++this.playRequest;
@@ -771,24 +791,16 @@ class AudioEngine {
 
     // 1. Attempt to resolve direct audio stream from /api/ytmusic/stream and /api/audio-proxy
     try {
-      const { title: songTitle, artist: songArtist } = getSongDisplayMeta(song);
-      const durationParam = song.duration ? `&duration=${Math.round(song.duration)}` : '';
-      const res = await fetch(
-        `/api/ytmusic/stream/${encodeURIComponent(song.videoId)}?title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}${durationParam}`,
-        {
-          signal: AbortSignal.timeout(3500),
+      const data = await this.lookupStream(song);
+      if (request !== this.playRequest) return;
+      const streamUrl = data?.proxyUrl || data?.streamUrl;
+      if (data?.success && streamUrl) {
+        const played = await this.playNativeStream(streamUrl, song, data.source || 'applecloud');
+        if (played || request !== this.playRequest) {
+          return;
         }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (request !== this.playRequest) return;
-        const streamUrl = data.proxyUrl || data.streamUrl;
-        if (data.success && streamUrl) {
-          const played = await this.playNativeStream(streamUrl, song, data.source || 'applecloud');
-          if (played || request !== this.playRequest) {
-            return;
-          }
-        }
+        // The link may have expired, ask again next time
+        this.lookups.delete(song.videoId);
       }
     } catch (streamErr) {
       console.warn('[AudioEngine] Stream resolution warning:', streamErr);
@@ -806,21 +818,13 @@ class AudioEngine {
     this.preloadedIds.add(song.videoId);
 
     try {
-      const { title: songTitle, artist: songArtist } = getSongDisplayMeta(song);
-      const durationParam = song.duration ? `&duration=${Math.round(song.duration)}` : '';
-      const res = await fetch(
-        `/api/ytmusic/stream/${encodeURIComponent(song.videoId)}?title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}${durationParam}`,
-        { signal: AbortSignal.timeout(8000) }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.success && data.proxyUrl) {
-          // Warm first byte range into browser cache for near-instant gapless transition
-          fetch(data.proxyUrl, {
-            headers: { Range: 'bytes=0-32767' },
-            signal: AbortSignal.timeout(4000),
-          }).catch(() => {});
-        }
+      const data = await this.lookupStream(song);
+      if (data?.success && data.proxyUrl) {
+        // Warm first byte range into browser cache for near-instant gapless transition
+        fetch(data.proxyUrl, {
+          headers: { Range: 'bytes=0-32767' },
+          signal: AbortSignal.timeout(4000),
+        }).catch(() => {});
       }
     } catch {
       // Silent preload failure is safe to ignore
