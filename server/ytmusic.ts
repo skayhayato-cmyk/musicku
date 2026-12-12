@@ -2,6 +2,15 @@ import YTMusic from 'ytmusic-api';
 
 let ytInstance: YTMusic | null = null;
 let initPromise: Promise<YTMusic> | null = null;
+let lastInitError: string | null = null;
+
+export function getYTMusicStatus() {
+  return {
+    initialized: Boolean(ytInstance),
+    initializing: Boolean(initPromise && !ytInstance),
+    lastError: lastInitError,
+  };
+}
 
 export async function getYTMusic(): Promise<YTMusic> {
   if (ytInstance) return ytInstance;
@@ -12,9 +21,11 @@ export async function getYTMusic(): Promise<YTMusic> {
       const yt = new YTMusic();
       await yt.initialize();
       ytInstance = yt;
+      lastInitError = null;
       console.log('YTMusic initialized successfully');
       return yt;
     } catch (err) {
+      lastInitError = (err as Error)?.message || 'Failed to initialize YTMusic';
       console.error('Failed to initialize YTMusic:', err);
       initPromise = null;
       throw err;

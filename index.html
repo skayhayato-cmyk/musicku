@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>nexamusic</title>
     <meta name="description" content="Full-stack music streaming platform inspired by Spotify and YouTube Music, featuring live search, custom playlists, queue management, and rich audio playback." />
     <meta property="og:title" content="nexamusic" />
@@ -10,23 +10,27 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
 
-    <!-- PWA Background Audio Playback Protection -->
+    <!-- Background Audio Playback Protection -->
     <script>
       (function() {
         try {
-          var realHidden = false;
-          var realVis = 'visible';
-          window.addEventListener('visibilitychange', function(e) {
-            realHidden = document.hidden;
-            realVis = document.visibilityState;
-          }, true);
+          var hiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+          var visDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
 
           Object.defineProperty(document, '__realHidden', {
-            get: function() { return realHidden; },
+            get: function() {
+              return hiddenDesc && hiddenDesc.get ? hiddenDesc.get.call(document) : false;
+            },
+            configurable: true
+          });
+          Object.defineProperty(document, '__realVisibilityState', {
+            get: function() {
+              return visDesc && visDesc.get ? visDesc.get.call(document) : 'visible';
+            },
             configurable: true
           });
 
-          // Prevent YouTube iframe embed and third-party scripts from detecting backgrounding
+          // Prevent YouTube iframe embed from pausing due to visibility detection
           Object.defineProperty(document, 'hidden', {
             get: function() { return false; },
             configurable: true
@@ -46,26 +50,18 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#121212" />
+    <meta name="theme-color" content="#070a12" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="nexamusic" />
-    <meta name="application-name" content="nexamusic" />
-    <meta name="msapplication-TileColor" content="#121212" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   </head>
-  <body class="bg-[#121212] text-white selection:bg-[#1DB954] selection:text-black overflow-x-hidden font-['Poppins',sans-serif]">
+  <body class="bg-[#050810] text-white selection:bg-white/25 selection:text-white overflow-x-hidden font-['Plus_Jakarta_Sans','Manrope',sans-serif]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

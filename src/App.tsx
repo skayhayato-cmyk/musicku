@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useUIStore } from './store/uiStore';
 import { usePlayerStore } from './store/playerStore';
+import { getBestThumbnail } from './lib/utils';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import { PlayerBar } from './components/layout/PlayerBar';
@@ -10,7 +11,6 @@ import { NowPlaying } from './components/player/NowPlaying';
 import { LyricsSideDrawer } from './components/player/LyricsSideDrawer';
 import { ToastContainer } from './components/ui/Toast';
 import { CreatePlaylistModal, AddToPlaylistModal } from './components/ui/Modal';
-import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 import { AutoplayBanner } from './components/ui/AutoplayBanner';
 import { Home } from './pages/Home';
 import { Search } from './pages/Search';
@@ -39,10 +39,8 @@ export default function App() {
     setLyricsOpen,
   } = usePlayerStore();
 
-  // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore shortcut when typing in input, textarea, etc.
       const target = e.target as HTMLElement;
       if (
         target.tagName === 'INPUT' ||
@@ -128,51 +126,54 @@ export default function App() {
     }
   };
 
+  const ambientCover = currentSong ? getBestThumbnail(currentSong.thumbnails) : null;
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-gradient-to-b from-[#161616] via-[#0b0b0b] to-[#000000] text-white font-['Poppins',sans-serif] relative">
-      {/* Dynamic Black & White Ambient Gradient Aura */}
+    <div className="flex h-screen w-screen overflow-hidden bg-[#050810] text-white relative md:p-3 md:gap-3">
+      {/* Crisp Unblurred Backdrop for Zero-Blur Crystal Liquid Glass */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-0 select-none">
-        <div className="absolute -top-[15%] left-1/4 w-[55vw] h-[50vh] rounded-full bg-gradient-to-br from-white/10 via-zinc-300/[0.04] to-transparent blur-3xl animate-ambient-1" />
-        <div className="absolute top-[35%] -right-[12%] w-[45vw] h-[55vh] rounded-full bg-gradient-to-tl from-white/[0.07] via-zinc-500/[0.03] to-transparent blur-3xl animate-ambient-2" />
-        <div className="absolute -bottom-[15%] -left-[10%] w-[50vw] h-[45vh] rounded-full bg-gradient-to-tr from-white/[0.05] via-zinc-700/[0.02] to-transparent blur-3xl animate-ambient-1" />
+        {ambientCover && (
+          <img
+            src={ambientCover}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover opacity-28 transition-opacity duration-700"
+          />
+        )}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 18% 8%, rgba(125, 211, 252, 0.16), transparent 55%), radial-gradient(circle at 85% 22%, rgba(165, 180, 252, 0.14), transparent 55%), linear-gradient(180deg, rgba(5, 8, 16, 0.56) 0%, rgba(5, 8, 16, 0.72) 60%, rgba(4, 6, 13, 0.90) 100%)',
+          }}
+        />
       </div>
 
-      {/* Fixed Sidebar for desktop */}
+      {/* Floating Clear Glass Sidebar */}
       <Sidebar />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative z-10">
+      {/* Main Content Shell */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative z-10 md:gap-3">
         <TopBar />
 
-        {/* Scrollable Viewport */}
         <main
           id="main-scroll-container"
-          className="flex-1 overflow-y-auto overflow-x-hidden px-4 md:px-8 py-6"
+          className="flex-1 overflow-y-auto overflow-x-hidden px-4 md:px-6 py-4 md:py-5"
         >
           {renderContent()}
         </main>
 
-        {/* Sticky Player Bar */}
         <PlayerBar />
-
-        {/* Mobile Navigation */}
         <MobileNav />
       </div>
 
-      {/* Queue Drawer */}
       <QueueDrawer />
-
-      {/* Lyrics Side Drawer for Desktop & Tablet */}
       <LyricsSideDrawer />
-
-      {/* Fullscreen Now Playing */}
       <NowPlaying />
 
-      {/* Modals & Toasts */}
       <CreatePlaylistModal />
       <AddToPlaylistModal />
       <ToastContainer />
-      <OfflineIndicator />
       <AutoplayBanner />
     </div>
   );

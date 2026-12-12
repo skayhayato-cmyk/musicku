@@ -1,14 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { api } from '../../lib/api';
-import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import {
   ChevronLeft,
   ChevronRight,
   Search,
   X,
-  Headphones,
   TrendingUp,
+  Library,
 } from 'lucide-react';
 
 export const TopBar: React.FC = () => {
@@ -28,7 +27,7 @@ export const TopBar: React.FC = () => {
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Debounced live suggestions
+  // Debounced live suggestions from /api/ytmusic/suggestions
   useEffect(() => {
     if (!searchQuery.trim()) {
       setSuggestions([]);
@@ -79,48 +78,51 @@ export const TopBar: React.FC = () => {
   return (
     <header
       id="app-topbar"
-      className="sticky top-0 z-30 flex items-center justify-between px-4 md:px-8 py-3 ios-glass border-b border-white/10"
+      className="sticky top-0 z-30 flex items-center justify-between gap-4 md:gap-8 px-4 md:px-6 py-2.5 ios-glass md:rounded-full"
     >
-      {/* Left: Navigation history controls & mobile brand */}
-      <div className="flex items-center gap-2">
-        {/* Mobile brand logo */}
-        <div
+      {/* Zone 1: Brand / History Controls */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
           onClick={() => navigate('home')}
-          className="md:hidden flex items-center cursor-pointer mr-1.5"
+          className="md:hidden flex items-center cursor-pointer mr-1 min-h-[40px]"
           title="Beranda"
         >
           <img
-            src="https://clooud.my.id/uploder/uploads/gLlySN.png"
-            alt="Logo"
-            className="h-7 w-auto max-w-[120px] object-contain active:scale-95 transition-transform"
+            src="/logo-transparent.png"
+            alt="nexamusic"
+            referrerPolicy="no-referrer"
+            className="h-7 w-auto max-w-[110px] object-contain active:scale-95 transition-transform"
             onError={(e) => {
               (e.target as HTMLImageElement).src = '/logo.png';
             }}
           />
-        </div>
+        </button>
 
         <button
           onClick={goBack}
           disabled={!canGoBack()}
-          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:hover:bg-white/10 text-white flex items-center justify-center transition-all active:scale-95 border border-white/10"
-          title="Go back"
+          className="w-9 h-9 rounded-full ios-pill disabled:opacity-35 text-white flex items-center justify-center active:scale-95"
+          title="Kembali"
+          aria-label="Go back"
         >
-          <ChevronLeft className="w-5 h-5" />
+          <ChevronLeft className="w-4 h-4" />
         </button>
         <button
           onClick={goForward}
           disabled={!canGoForward()}
-          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:hover:bg-white/10 text-white flex items-center justify-center transition-all active:scale-95 border border-white/10"
-          title="Go forward"
+          className="hidden sm:flex w-9 h-9 rounded-full ios-pill disabled:opacity-35 text-white items-center justify-center active:scale-95"
+          title="Maju"
+          aria-label="Go forward"
         >
-          <ChevronRight className="w-5 h-5" />
+          <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Center: Search input with live suggestion dropdown */}
-      <div className="relative flex-1 max-w-md mx-4">
+      {/* Zone 2: Frosted Liquid Glass Search Capsule */}
+      <div className="relative flex-1 max-w-lg">
         <div className="relative flex items-center">
-          <Search className="absolute left-3.5 w-4 h-4 text-white/50 pointer-events-none" />
+          <Search className="absolute left-3.5 w-4 h-4 text-white/55 pointer-events-none" />
           <input
             ref={inputRef}
             type="text"
@@ -135,7 +137,7 @@ export const TopBar: React.FC = () => {
               }
             }}
             onKeyDown={handleKeyDown}
-            className="w-full bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.14] border border-white/10 focus:border-white/50 text-white placeholder-white/50 text-sm rounded-full pl-10 pr-9 py-2 transition-all focus:outline-none focus:ring-2 focus:ring-white/20 shadow-inner"
+            className="w-full bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.15] border border-white/15 focus:border-white/40 text-white placeholder-white/45 text-sm rounded-full pl-10 pr-9 py-2 transition-all focus:outline-none focus:ring-2 focus:ring-sky-200/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
           />
           {searchQuery && (
             <button
@@ -143,29 +145,31 @@ export const TopBar: React.FC = () => {
                 setSearchQuery('');
                 setSuggestions([]);
               }}
-              className="absolute right-3 p-0.5 rounded-full text-[#b3b3b3] hover:text-white"
+              className="absolute right-2.5 p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+              aria-label="Clear search"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        {/* Live suggestions popover */}
+        {/* Liquid Glass Live Suggestions Popover */}
         {isOpenSuggestions && suggestions.length > 0 && (
           <div
             ref={dropdownRef}
-            className="absolute left-0 right-0 top-full mt-2 bg-[#282828] border border-white/10 rounded-2xl shadow-2xl overflow-hidden py-1.5 z-50 text-sm"
+            className="absolute left-0 right-0 top-full mt-2 ios-glass-sheet rounded-3xl overflow-hidden py-2 z-50 text-sm"
           >
-            <div className="px-3 py-1.5 text-[11px] font-semibold text-[#b3b3b3] uppercase tracking-wider flex items-center gap-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-white" /> Saran Pencarian
+            <div className="px-4 py-1.5 text-[11px] font-semibold text-white/55 tracking-wide flex items-center gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-sky-200" />
+              <span>Saran Pencarian</span>
             </div>
             {suggestions.map((suggestion, idx) => (
               <button
                 key={`${suggestion}-${idx}`}
                 onClick={() => handleSelectSuggestion(suggestion)}
-                className="w-full px-3.5 py-2 text-left text-white hover:bg-white/10 flex items-center gap-3 transition-colors"
+                className="w-full px-4 py-2.5 text-left text-white/90 hover:text-white hover:bg-white/10 flex items-center gap-3 transition-colors"
               >
-                <Search className="w-3.5 h-3.5 text-[#b3b3b3] shrink-0" />
+                <Search className="w-3.5 h-3.5 text-white/50 shrink-0" />
                 <span className="truncate">{suggestion}</span>
               </button>
             ))}
@@ -173,14 +177,15 @@ export const TopBar: React.FC = () => {
         )}
       </div>
 
-      {/* Right: PWA Install + Audio Streaming status badge */}
-      <div className="flex items-center gap-2 sm:gap-3">
-        <PWAInstallButton variant="topbar" />
-        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-white/80">
-          <div className="w-2 h-2 rounded-full bg-[#1db954] animate-pulse" />
-          <Headphones className="w-3.5 h-3.5 text-white" />
-          <span>Streaming Live</span>
-        </div>
+      {/* Zone 3: Single Primary Library Action */}
+      <div className="flex items-center shrink-0">
+        <button
+          onClick={() => navigate('library')}
+          className="ios-pill px-4 py-2 rounded-full text-xs font-semibold text-white flex items-center gap-2 whitespace-nowrap shrink-0 active:scale-95"
+        >
+          <Library className="w-3.5 h-3.5 text-sky-200" />
+          <span className="hidden sm:inline">Koleksi</span>
+        </button>
       </div>
     </header>
   );

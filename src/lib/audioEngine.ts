@@ -1,10 +1,12 @@
 import { Song } from '../types';
+import { getSongDisplayMeta } from './utils';
 
 type PlaybackListener = (state: {
   currentTime: number;
   duration: number;
   isPlaying: boolean;
   isBuffering: boolean;
+  streamSource?: string | null;
 }) => void;
 
 type EndListener = () => void;
@@ -56,9 +58,9 @@ function generateCarrierWavDataUri(): string {
   u8[36] = 0x64; u8[37] = 0x61; u8[38] = 0x74; u8[39] = 0x61;
   view.setUint32(40, dataSize, true);
 
-  // 19.5kHz inaudible carrier at amplitude 250
-  const freq = 19500;
-  const amp = 250;
+  // 55Hz ultra-low continuous carrier inside passband (virtually silent on mobile speakers, keeps AudioFlinger & MediaSession active)
+  const freq = 55;
+  const amp = 900;
   for (let i = 0; i < numSamples; i++) {
     const sample = Math.round(amp * Math.sin((2 * Math.PI * freq * i) / sampleRate));
     view.setInt16(44 + i * 2, sample, true);
@@ -94,6 +96,8 @@ class AudioEngine {
   private nativeAudio: HTMLAudioElement | null = null;
   private carrierWavUri: string = '';
   private isUsingNativeStream = false;
+  private currentStreamSource: string | null = null;
+  private preloadedIds: Set<string> = new Set();
   private autoResumeTimers: number[] = [];
   private autoResumeWatchdog: number | null = null;
   private mediaSessionCallbacks: {
@@ -137,8 +141,8 @@ class AudioEngine {
         el.setAttribute('x-webkit-airplay', 'allow');
         el.preload = 'auto';
         el.loop = true;
-        el.src = '/api/carrier-audio.mp3';
-        el.volume = 0.02;
+        el.src = this.carrierWavUri || '/api/carrier-audio.wav';
+        el.volume = 0.25;
         el.style.position = 'fixed';
         el.style.width = '1px';
         el.style.height = '1px';
@@ -178,14 +182,11 @@ class AudioEngine {
 
       this.nativeAudio.addEventListener('ended', () => {
         if (this.isUsingNativeStream) {
-          // Native stream song completed
-          this.userIntentPlaying = false;
-          this.isManualPause = true;
+          // Keep carrier & MediaSession active across track transition so Android OS does not drop AudioFocus
           this.clearAutoResumeTimers();
-          this.stopCarrier();
-          this.releaseWakeLock();
+          this.startCarrier();
           if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-            navigator.mediaSession.playbackState = 'none';
+            navigator.mediaSession.playbackState = 'playing';
           }
           this.notifyEnded();
         } else if (this.userIntentPlaying && !this.isManualPause) {
@@ -243,8 +244,8 @@ class AudioEngine {
           const osc = this.audioCtx.createOscillator();
           const gain = this.audioCtx.createGain();
           osc.type = 'sine';
-          osc.frequency.setValueAtTime(19500, this.audioCtx.currentTime);
-          gain.gain.setValueAtTime(0.01, this.audioCtx.currentTime);
+          osc.frequency.setValueAtTime(55, this.audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.015, this.audioCtx.currentTime);
           osc.connect(gain);
           gain.connect(this.audioCtx.destination);
           osc.start();
@@ -403,12 +404,16 @@ class AudioEngine {
     window.addEventListener('keydown', handleUserGesture, { passive: true });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
+      const isActuallyHidden = Boolean((document as any).__realHidden ?? document.hidden);
+      if (isActuallyHidden) {
         // App went to background / screen turned off:
-        // Do NOT pause! Ensure native audio anchor keeps the audio session alive in Android.
+        // Keep native WAV carrier playing and re-assert MediaSession so Chrome notification stays alive.
         if (this.userIntentPlaying && !this.isManualPause) {
           this.startNativeAudio();
           this.startCarrier();
+          if (this.currentSong) {
+            this.updateMediaSession(this.currentSong);
+          }
           this.scheduleAutoResume();
         }
       } else {
@@ -492,7 +497,7 @@ class AudioEngine {
       const coverUrl =
         song.thumbnails?.[song.thumbnails.length - 1]?.url ||
         song.thumbnails?.[0]?.url ||
-        '/pwa-512x512.png';
+        '/apple-touch-icon.png';
 
       const artworkList: MediaImage[] = [
         { src: coverUrl, sizes: '96x96', type: 'image/jpeg' },
@@ -501,13 +506,14 @@ class AudioEngine {
         { src: coverUrl, sizes: '256x256', type: 'image/jpeg' },
         { src: coverUrl, sizes: '384x384', type: 'image/jpeg' },
         { src: coverUrl, sizes: '512x512', type: 'image/jpeg' },
-        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
       ];
 
+      const meta = getSongDisplayMeta(song);
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: song.name,
-        artist: song.artist?.name || 'NEXA MUSIC',
-        album: song.album?.name || 'NEXA MUSIC',
+        title: meta.title,
+        artist: meta.artist,
+        album: meta.album || meta.artist,
         artwork: artworkList,
       });
 
@@ -678,15 +684,12 @@ class AudioEngine {
           onStateChange: (event: { data: number }) => {
             // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 video cued
             if (event.data === 0) {
-              // Real track ended
-              this.userIntentPlaying = false;
-              this.isManualPause = true;
+              // Keep carrier & MediaSession active while advancing to next track in queue
               this.clearAutoResumeTimers();
-              this.stopCarrier();
-              this.pauseNativeAudio();
-              this.releaseWakeLock();
+              this.startCarrier();
+              this.startNativeAudio();
               if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-                navigator.mediaSession.playbackState = 'none';
+                navigator.mediaSession.playbackState = 'playing';
               }
               this.notifyEnded();
             } else if (event.data === 1) {
@@ -700,20 +703,28 @@ class AudioEngine {
               if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
                 navigator.mediaSession.playbackState = 'playing';
               }
+              if (this.currentSong) {
+                const activeSong = this.currentSong;
+                this.updateMediaSession(activeSong);
+                setTimeout(() => {
+                  if (this.currentSong?.videoId === activeSong.videoId && this.userIntentPlaying) {
+                    this.updateMediaSession(activeSong);
+                  }
+                }, 450);
+              }
               this.startTicker();
               this.notify();
             } else if (event.data === 2) {
-              // Paused
+              // Paused by OS / iframe background throttling (not user manual pause)
               if (this.userIntentPlaying && !this.isManualPause) {
-                // UNINTENDED PAUSE (e.g. screen locked, app minimized, WhatsApp chime)
-                // If the app is in background (screen off / minimized), set MediaSession to 'paused'
-                // so the lockscreen notification immediately presents the Play button (▶).
-                // When tapped, Android passes a fresh user gesture to the 'play' action handler,
-                // which instantly resumes YouTube playback without getting blocked.
-                if (typeof document !== 'undefined' && document.hidden) {
-                  if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-                    navigator.mediaSession.playbackState = 'paused';
-                  }
+                // Keep native audio anchor & MediaSession 'playing' so Chrome Android does NOT drop the notification
+                this.startNativeAudio();
+                this.startCarrier();
+                if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+                  navigator.mediaSession.playbackState = 'playing';
+                }
+                if (this.currentSong) {
+                  this.updateMediaSession(this.currentSong);
                 }
                 this.scheduleAutoResume();
                 this.notify();
@@ -751,23 +762,25 @@ class AudioEngine {
     this.isManualPause = false;
     this.lastKnownTime = 0;
     this.clearAutoResumeTimers();
+    this.startCarrier();
     this.requestWakeLock();
+    this.updateMediaSession(song);
 
-    // 1. Attempt to resolve direct audio stream from /api/ytplay-audio and /api/audio-proxy
+    // 1. Attempt to resolve direct audio stream from /api/ytmusic/stream and /api/audio-proxy
     try {
-      const songTitle = song.name || (song as any).title || '';
-      const songArtist = song.artist?.name || '';
+      const { title: songTitle, artist: songArtist } = getSongDisplayMeta(song);
+      const durationParam = song.duration ? `&duration=${Math.round(song.duration)}` : '';
       const res = await fetch(
-        `/api/ytplay-audio?id=${encodeURIComponent(song.videoId)}&title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}`,
+        `/api/ytmusic/stream/${encodeURIComponent(song.videoId)}?title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}${durationParam}`,
         {
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(8500),
         }
       );
       if (res.ok) {
         const data = await res.json();
         const streamUrl = data.proxyUrl || data.streamUrl;
         if (data.success && streamUrl) {
-          const played = await this.playNativeStream(streamUrl, song);
+          const played = await this.playNativeStream(streamUrl, song, data.source || 'applecloud');
           if (played) {
             return;
           }
@@ -777,11 +790,40 @@ class AudioEngine {
       console.warn('[AudioEngine] Stream resolution warning:', streamErr);
     }
 
-    // 2. Seamless fallback: YouTube Iframe player + 19.5kHz inaudible native carrier audio anchor
+    // 2. Seamless fallback: YouTube Iframe player + 55Hz native carrier audio anchor
     this.fallbackToIframe(song);
   }
 
-  private async playNativeStream(streamUrl: string, song: Song): Promise<boolean> {
+  public async preloadSong(song: Song) {
+    if (!song?.videoId || this.preloadedIds.has(song.videoId)) return;
+    if (this.preloadedIds.size > 60) {
+      this.preloadedIds.clear();
+    }
+    this.preloadedIds.add(song.videoId);
+
+    try {
+      const { title: songTitle, artist: songArtist } = getSongDisplayMeta(song);
+      const durationParam = song.duration ? `&duration=${Math.round(song.duration)}` : '';
+      const res = await fetch(
+        `/api/ytmusic/stream/${encodeURIComponent(song.videoId)}?title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}${durationParam}`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data.proxyUrl) {
+          // Warm first byte range into browser cache for near-instant gapless transition
+          fetch(data.proxyUrl, {
+            headers: { Range: 'bytes=0-32767' },
+            signal: AbortSignal.timeout(4000),
+          }).catch(() => {});
+        }
+      }
+    } catch {
+      // Silent preload failure is safe to ignore
+    }
+  }
+
+  private async playNativeStream(streamUrl: string, song: Song, source = 'applecloud'): Promise<boolean> {
     this.initNativeAudio();
     if (!this.nativeAudio) return false;
 
@@ -792,6 +834,7 @@ class AudioEngine {
       }
 
       this.isUsingNativeStream = true;
+      this.currentStreamSource = source;
       this.nativeAudio.loop = false;
       this.nativeAudio.src = streamUrl;
       this.nativeAudio.volume = this.targetVolume / 100;
@@ -817,22 +860,26 @@ class AudioEngine {
       }
       console.warn('[AudioEngine] Native stream play error, falling back to YouTube iframe:', e);
       this.isUsingNativeStream = false;
+      this.currentStreamSource = null;
       return false;
     }
   }
 
   private fallbackToIframe(song: Song) {
     this.isUsingNativeStream = false;
+    this.currentStreamSource = 'ytmusic-iframe';
     this.initNativeAudio();
 
-    // Reset native audio anchor to HTTP MP3 carrier stream to maintain Android background audio session
+    // Reset native audio anchor to valid 19.2kHz WAV carrier stream so Chrome keeps notification active
     if (this.nativeAudio) {
       try {
-        if (!this.nativeAudio.src.includes('/api/carrier-audio.mp3')) {
-          this.nativeAudio.src = '/api/carrier-audio.mp3';
-          this.nativeAudio.loop = true;
-          this.nativeAudio.volume = 0.02;
+        const carrierSrc = this.carrierWavUri || '/api/carrier-audio.wav';
+        if (this.nativeAudio.src !== carrierSrc && !this.nativeAudio.src.includes('/api/carrier-audio')) {
+          this.nativeAudio.src = carrierSrc;
         }
+        this.nativeAudio.loop = true;
+        this.nativeAudio.muted = false;
+        this.nativeAudio.volume = 0.25;
       } catch {}
     }
 
@@ -1081,7 +1128,13 @@ class AudioEngine {
       }
     }
 
-    const state = { currentTime, duration, isPlaying, isBuffering };
+    const state = {
+      currentTime,
+      duration,
+      isPlaying,
+      isBuffering,
+      streamSource: this.currentStreamSource,
+    };
     this.listeners.forEach((fn) => fn(state));
   }
 

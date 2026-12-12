@@ -40,7 +40,7 @@ export const ArtistDetail: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="space-y-6 pb-16">
+      <div className="space-y-6 pb-20">
         <HeroSkeleton />
         <div className="space-y-2">
           {[...Array(5)].map((_, i) => (
@@ -53,9 +53,9 @@ export const ArtistDetail: React.FC = () => {
 
   if (!artist) {
     return (
-      <div className="text-center py-20 text-white/50">
+      <div className="ios-glass rounded-3xl text-center py-20 text-white/50">
         <User className="w-12 h-12 mx-auto mb-3 opacity-40" />
-        <h2 className="text-xl font-bold text-white">Artist not found</h2>
+        <h2 className="font-display text-xl font-bold text-white">Artist not found</h2>
       </div>
     );
   }
@@ -69,21 +69,23 @@ export const ArtistDetail: React.FC = () => {
   };
 
   return (
-    <div className="space-y-10 pb-16">
+    <div className="space-y-8 pb-24 md:pb-14">
       {/* Hero Header */}
-      <div className="relative h-64 sm:h-80 md:h-96 -mx-4 md:-mx-8 -mt-3 flex items-end p-6 md:p-10 overflow-hidden shadow-2xl">
-        <div
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url(${coverUrl})` }}
+      <div className="ios-glass relative h-60 sm:h-76 md:h-88 rounded-3xl flex items-end p-6 md:p-10 overflow-hidden">
+        <img
+          src={coverUrl}
+          alt={artist.name}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-55"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#060606] via-[#0e0e0e]/70 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#070a12]/90 via-[#070a12]/45 to-transparent" />
 
         <div className="relative z-10">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-white/90 mb-2">
-            <CheckCircle2 className="w-4 h-4 fill-white text-black" />
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200 mb-2">
+            <CheckCircle2 className="w-4 h-4 fill-sky-400 text-[#070a12]" />
             <span>Verified Artist</span>
           </div>
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-white tracking-tight">
+          <h1 className="font-display text-3xl sm:text-5xl md:text-6xl font-black text-white tracking-tight">
             {artist.name}
           </h1>
         </div>
@@ -94,17 +96,17 @@ export const ArtistDetail: React.FC = () => {
         <button
           onClick={handlePlayTopSongs}
           disabled={songs.length === 0}
-          className="flex items-center gap-2 px-7 py-3 bg-white hover:bg-zinc-200 disabled:opacity-40 text-black font-bold rounded-full shadow-[0_4px_20px_rgba(255,255,255,0.25)] transition-all hover:scale-105 active:scale-95"
+          className="flex items-center gap-2 px-7 min-h-[44px] bg-white hover:bg-white/90 disabled:opacity-40 text-[#070a12] font-bold rounded-full shadow-lg shadow-white/20 transition-all active:scale-95 text-sm"
         >
-          <Play className="w-5 h-5 fill-current ml-0.5" /> Putar Populer
+          <Play className="w-4 h-4 fill-current ml-0.5" /> Putar Populer
         </button>
       </div>
 
       {/* Popular Tracks */}
       {songs.length > 0 && (
         <section>
-          <h2 className="text-xl font-bold text-white mb-4">Popular Tracks</h2>
-          <div className="space-y-1 bg-[#181818]/60 p-2 rounded-xl border border-white/5">
+          <h2 className="font-display text-xl font-bold text-white mb-3.5">Lagu Populer</h2>
+          <div className="ios-glass space-y-1 p-2 rounded-3xl">
             {songs.slice(0, 10).map((song, i) => (
               <SongRow
                 key={`${song.videoId}-${i}`}
@@ -120,7 +122,7 @@ export const ArtistDetail: React.FC = () => {
       {/* Discography / Albums */}
       {albums.length > 0 && (
         <section>
-          <h2 className="text-xl font-bold text-white mb-4">Discography & Albums</h2>
+          <h2 className="font-display text-xl font-bold text-white mb-3.5">Diskografi & Album</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
             {albums.map((album, i) => (
               <AlbumCard key={`artist-album-${album.albumId || album.browseId || 'album'}-${i}`} album={album} />

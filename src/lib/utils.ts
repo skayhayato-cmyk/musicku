@@ -1,4 +1,118 @@
-import { Thumbnail, SyncedLyricLine } from '../types';
+import { Thumbnail, SyncedLyricLine, Song } from '../types';
+import defaultCoverImg from '../assets/images/liquid_glass_cover_1796860795173.jpg';
+
+export const DEFAULT_COVER_IMAGE = defaultCoverImg;
+export const DEFAULT_TRACK_TITLE = 'Lagu Tanpa Judul';
+export const DEFAULT_ARTIST_LABEL = 'Artis Tidak Diketahui';
+
+export function stripEmojis(str: unknown): string {
+  if (typeof str !== 'string') return '';
+  return str
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isGenericArtistLabel(name?: string | null): boolean {
+  const clean = (name || '').trim();
+  if (!clean) return true;
+  return /^(unknown(\s+artist)?|artis(\s+tidak\s+diketahui)?|top\s+track|nexamusic|nexa\s+music|various\s+artists|artist)$/i.test(
+    clean
+  );
+}
+
+export function normalizeSong(raw: Partial<Song> & Record<string, any>): Song {
+  let title = stripEmojis(decodeHtmlEntities(String(raw?.name || raw?.title || ''))) || DEFAULT_TRACK_TITLE;
+
+  let rawArtistName = '';
+  let artistId: string | undefined;
+
+  if (Array.isArray(raw?.artists) && raw.artists.length > 0) {
+    const names: string[] = [];
+    for (const a of raw.artists) {
+      const n = stripEmojis(decodeHtmlEntities(typeof a === 'object' ? a?.name || '' : String(a || '')));
+      if (n && !isGenericArtistLabel(n) && !names.includes(n)) {
+        names.push(n);
+        if (!artistId && typeof a === 'object') {
+          artistId = a?.artistId || a?.browseId;
+        }
+      }
+    }
+    rawArtistName = names.join(', ');
+  } else if (typeof raw?.artists === 'string') {
+    const n = stripEmojis(decodeHtmlEntities(raw.artists));
+    if (n && !isGenericArtistLabel(n)) {
+      rawArtistName = n;
+    }
+  }
+
+  if (!rawArtistName && raw?.artist) {
+    if (typeof raw.artist === 'object') {
+      rawArtistName = stripEmojis(decodeHtmlEntities(raw.artist.name || ''));
+      artistId = raw.artist.artistId || artistId;
+    } else if (typeof raw.artist === 'string') {
+      rawArtistName = stripEmojis(decodeHtmlEntities(raw.artist));
+    }
+  }
+
+  if (isGenericArtistLabel(rawArtistName) && /\s+[-–—]\s+/.test(title)) {
+    const parts = title.split(/\s+[-–—]\s+/);
+    if (parts.length >= 2 && parts[0].trim() && parts.slice(1).join(' - ').trim()) {
+      rawArtistName = parts[0].trim();
+      title = parts.slice(1).join(' - ').trim();
+    }
+  }
+
+  const finalArtistName = isGenericArtistLabel(rawArtistName)
+    ? DEFAULT_ARTIST_LABEL
+    : rawArtistName;
+
+  const albumName = stripEmojis(decodeHtmlEntities(raw?.album?.name || ''));
+
+  return {
+    videoId: raw?.videoId || '',
+    name: title,
+    artist: {
+      name: finalArtistName,
+      ...(artistId ? { artistId } : {}),
+    },
+    ...(albumName
+      ? {
+          album: {
+            name: albumName,
+            ...(raw?.album?.albumId ? { albumId: raw.album.albumId } : {}),
+          },
+        }
+      : {}),
+    duration: typeof raw?.duration === 'number' ? raw.duration : 0,
+    thumbnails:
+      Array.isArray(raw?.thumbnails) && raw.thumbnails.length > 0
+        ? raw.thumbnails
+        : typeof raw?.thumbnail === 'string' && raw.thumbnail
+        ? [{ url: raw.thumbnail, width: 544, height: 544 }]
+        : [],
+  };
+}
+
+export function getSongDisplayMeta(song?: Partial<Song> | null): {
+  title: string;
+  artist: string;
+  album: string;
+} {
+  if (!song) {
+    return {
+      title: DEFAULT_TRACK_TITLE,
+      artist: DEFAULT_ARTIST_LABEL,
+      album: '',
+    };
+  }
+  const normalized = normalizeSong(song as any);
+  return {
+    title: normalized.name,
+    artist: normalized.artist.name,
+    album: normalized.album?.name || '',
+  };
+}
 
 export function formatTime(seconds: number): string {
   if (isNaN(seconds) || seconds < 0) return '0:00';
@@ -21,7 +135,7 @@ export function formatDetailedDuration(seconds: number): string {
 
 export function getBestThumbnail(
   thumbnails?: Thumbnail[],
-  fallback = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80'
+  fallback = defaultCoverImg
 ): string {
   if (!thumbnails || thumbnails.length === 0) return fallback;
   // Pick largest thumbnail

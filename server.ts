@@ -5,6 +5,7 @@ import { createServer as createViteServer } from 'vite';
 import searchRoutes from './server/routes/search.js';
 import songRoutes from './server/routes/song.js';
 import streamRoutes from './server/routes/stream.js';
+import ytmusicRoutes from './server/routes/ytmusic.js';
 import { getYTMusic } from './server/ytmusic.js';
 
 async function startServer() {
@@ -20,6 +21,7 @@ async function startServer() {
   });
 
   // Mount API routers
+  app.use('/api/ytmusic', ytmusicRoutes);
   app.use('/api', searchRoutes);
   app.use('/api', songRoutes);
   app.use('/api', streamRoutes);

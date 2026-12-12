@@ -4,6 +4,7 @@ import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
 import { SongRow } from '../components/cards/SongRow';
 import { PlaylistCard } from '../components/cards/PlaylistCard';
+import { motion } from 'motion/react';
 import { Heart, Plus, History, ListMusic, Play, Trash2 } from 'lucide-react';
 
 export const Library: React.FC = () => {
@@ -19,16 +20,16 @@ export const Library: React.FC = () => {
   };
 
   const tabs = [
-    { id: 'liked', label: 'Liked Songs', count: likedSongs.length, icon: Heart },
-    { id: 'playlists', label: 'Playlists', count: customPlaylists.length, icon: ListMusic },
-    { id: 'history', label: 'Recently Played', count: history.length, icon: History },
+    { id: 'liked', label: 'Lagu Disukai', count: likedSongs.length, icon: Heart },
+    { id: 'playlists', label: 'Playlist', count: customPlaylists.length, icon: ListMusic },
+    { id: 'history', label: 'Riwayat', count: history.length, icon: History },
   ];
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-8 pb-24 md:pb-14">
       {/* Header Tabs */}
-      <div className="flex items-center justify-between border-b border-white/10 pb-4">
-        <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div className="flex items-center p-1 ios-glass rounded-full gap-0.5 overflow-x-auto scrollbar-none">
           {tabs.map((t) => {
             const Icon = t.icon;
             const isActive = tab === t.id;
@@ -36,15 +37,20 @@ export const Library: React.FC = () => {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id as any)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all ${
-                  isActive
-                    ? 'bg-white text-black font-bold shadow-md'
-                    : 'bg-white/5 hover:bg-white/10 text-white/80'
+                className={`relative z-10 flex items-center gap-2 px-4 min-h-[38px] rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap ios-btn-120 ${
+                  isActive ? 'text-slate-950 font-bold' : 'text-white/75 hover:text-white'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${isActive && t.id === 'liked' ? 'text-red-500 fill-red-500' : ''}`} />
+                {isActive && (
+                  <motion.span
+                    layoutId="library-tab-pill"
+                    transition={{ type: 'spring', stiffness: 520, damping: 36, mass: 0.65 }}
+                    className="absolute inset-0 rounded-full ios-pill-active -z-10"
+                  />
+                )}
+                <Icon className={`w-4 h-4 ${isActive && t.id === 'liked' ? 'text-rose-500 fill-rose-500' : ''}`} />
                 <span>{t.label}</span>
-                <span className={`text-xs px-1.5 py-0.2 rounded-full ${isActive ? 'bg-black/10' : 'bg-white/10'}`}>
+                <span className="font-mono-tabular text-[11px] opacity-75">
                   {t.count}
                 </span>
               </button>
@@ -55,7 +61,7 @@ export const Library: React.FC = () => {
         {tab === 'playlists' && (
           <button
             onClick={() => setCreatePlaylistOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-zinc-200 text-black font-bold text-xs rounded-full transition-all hover:scale-105 shadow-md shadow-white/10"
+            className="flex items-center gap-1.5 px-4 min-h-[40px] bg-white hover:bg-white/90 text-[#070a12] font-bold text-xs rounded-full transition-all active:scale-95 shadow-lg shadow-white/15"
           >
             <Plus className="w-4 h-4" /> Playlist Baru
           </button>
@@ -67,7 +73,7 @@ export const Library: React.FC = () => {
               clearHistory();
               addToast('Riwayat diputar dihapus', undefined, 'info');
             }}
-            className="flex items-center gap-1.5 text-xs text-[#b3b3b3] hover:text-white px-3 py-1.5 rounded-lg hover:bg-white/5 transition-colors"
+            className="flex items-center gap-1.5 text-xs text-white/70 hover:text-white px-3.5 min-h-[38px] rounded-full ios-pill transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" /> Hapus Riwayat
           </button>
@@ -79,32 +85,30 @@ export const Library: React.FC = () => {
         <div className="space-y-6">
           {likedSongs.length > 0 ? (
             <>
-              {/* Liked Songs Hero Banner */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-end gap-6 p-6 sm:p-8 bg-gradient-to-br from-zinc-700 via-zinc-900 to-black rounded-2xl shadow-xl border border-white/10">
-                <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-xl bg-gradient-to-br from-zinc-600 via-zinc-800 to-black flex items-center justify-center text-white shadow-2xl shrink-0 border border-white/20">
-                  <Heart className="w-20 h-20 fill-white text-white drop-shadow-md" />
+              <div className="ios-glass flex flex-col sm:flex-row items-start sm:items-end gap-6 p-6 sm:p-8 rounded-3xl relative overflow-hidden">
+                <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl bg-gradient-to-br from-sky-400/35 via-indigo-500/30 to-white/10 flex items-center justify-center text-white shadow-2xl shrink-0 border border-white/20">
+                  <Heart className="w-16 h-16 fill-white text-white drop-shadow-md" />
                 </div>
-                <div className="flex-1">
-                  <span className="text-xs font-bold uppercase tracking-wider text-white/80">
-                    Daftar Putar
+                <div className="flex-1 min-w-0">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-sky-200/80">
+                    Koleksi Pribadi
                   </span>
-                  <h1 className="text-3xl sm:text-5xl font-black text-white mt-1 mb-3">
+                  <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-white mt-1 mb-2.5 tracking-tight">
                     Lagu Disukai
                   </h1>
-                  <p className="text-sm text-white/80 mb-4">
-                    Koleksi lagu favorit pribadi Anda • {likedSongs.length} lagu
+                  <p className="text-sm text-white/75 mb-5 font-mono-tabular">
+                    Favorit pribadi Anda · {likedSongs.length} lagu
                   </p>
                   <button
                     onClick={handlePlayAllLiked}
-                    className="flex items-center gap-2 px-6 py-3 bg-white hover:bg-zinc-200 text-black font-bold rounded-full shadow-lg shadow-white/20 transition-transform hover:scale-105 active:scale-95"
+                    className="flex items-center gap-2 px-6 min-h-[44px] bg-white hover:bg-white/90 text-[#070a12] font-bold rounded-full shadow-lg shadow-white/20 transition-transform active:scale-95 text-sm"
                   >
-                    <Play className="w-5 h-5 fill-current ml-0.5" /> Putar Semua
+                    <Play className="w-4 h-4 fill-current ml-0.5" /> Putar Semua
                   </button>
                 </div>
               </div>
 
-              {/* Track list */}
-              <div className="bg-[#181818]/60 p-2 rounded-xl border border-white/5">
+              <div className="ios-glass p-2 rounded-3xl space-y-1">
                 {likedSongs.map((song, i) => (
                   <SongRow
                     key={`liked-${song.videoId || 'song'}-${i}`}
@@ -116,17 +120,19 @@ export const Library: React.FC = () => {
               </div>
             </>
           ) : (
-            <div className="text-center py-20 bg-[#181818]/40 rounded-2xl border border-white/5 p-8">
-              <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center mx-auto mb-4 text-[#b3b3b3]">
+            <div className="ios-glass text-center py-20 rounded-3xl p-8">
+              <div className="w-16 h-16 rounded-full bg-white/10 border border-white/15 flex items-center justify-center mx-auto mb-4 text-white/70">
                 <Heart className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-bold text-white mb-2">Lagu yang disukai akan muncul di sini</h3>
-              <p className="text-sm text-[#b3b3b3] max-w-sm mx-auto mb-6">
+              <h3 className="font-display text-xl font-bold text-white mb-2">
+                Lagu yang disukai akan muncul di sini
+              </h3>
+              <p className="text-sm text-white/60 max-w-sm mx-auto mb-6">
                 Simpan lagu dengan menekan ikon hati di mana pun saat mendengarkan musik.
               </p>
               <button
                 onClick={() => navigate('search')}
-                className="px-6 py-2.5 bg-white text-black font-semibold rounded-full hover:scale-105 transition-transform text-sm shadow-md shadow-white/10"
+                className="px-6 min-h-[42px] bg-white text-[#070a12] font-semibold rounded-full active:scale-95 transition-transform text-sm shadow-md shadow-white/10"
               >
                 Cari Lagu Favorit
               </button>
@@ -146,12 +152,10 @@ export const Library: React.FC = () => {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (confirm(`Hapus playlist "${playlist.name}"?`)) {
-                        deletePlaylist(playlist.playlistId);
-                        addToast('Playlist dihapus', playlist.name, 'info');
-                      }
+                      deletePlaylist(playlist.playlistId);
+                      addToast('Playlist dihapus', playlist.name, 'info');
                     }}
-                    className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white/70 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute top-3 right-3 w-8 h-8 rounded-full ios-pill text-white/80 hover:text-rose-300 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center justify-center"
                     title="Hapus playlist"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -160,15 +164,15 @@ export const Library: React.FC = () => {
               ))}
             </div>
           ) : (
-            <div className="text-center py-20 text-white/50">
-              <ListMusic className="w-12 h-12 mx-auto mb-3 opacity-40" />
-              <h3 className="text-lg font-bold text-white">Belum ada playlist</h3>
-              <p className="text-sm text-[#b3b3b3] mt-1 mb-4">
-                Buat playlist pertama Anda untuk membuat koleksi musik sendiri.
+            <div className="ios-glass rounded-3xl text-center py-20 text-white/60">
+              <ListMusic className="w-12 h-12 mx-auto mb-3 opacity-45" />
+              <h3 className="font-display text-lg font-bold text-white">Belum ada playlist</h3>
+              <p className="text-sm text-white/60 mt-1 mb-5">
+                Buat playlist pertama Anda untuk menyusun koleksi musik sendiri.
               </p>
               <button
                 onClick={() => setCreatePlaylistOpen(true)}
-                className="px-5 py-2 bg-white hover:bg-zinc-200 text-black font-bold text-sm rounded-full shadow-md shadow-white/10"
+                className="px-6 min-h-[42px] bg-white hover:bg-white/90 text-[#070a12] font-bold text-sm rounded-full shadow-md shadow-white/10 active:scale-95 transition-transform"
               >
                 Buat Playlist
               </button>
@@ -181,7 +185,7 @@ export const Library: React.FC = () => {
       {tab === 'history' && (
         <div>
           {history.length > 0 ? (
-            <div className="bg-[#181818]/60 p-2 rounded-xl border border-white/5">
+            <div className="ios-glass p-2 rounded-3xl space-y-1">
               {history.map((song, i) => (
                 <SongRow
                   key={`hist-${song.videoId}-${i}`}
@@ -192,11 +196,11 @@ export const Library: React.FC = () => {
               ))}
             </div>
           ) : (
-            <div className="text-center py-20 text-white/50">
-              <History className="w-12 h-12 mx-auto mb-3 opacity-40" />
-              <h3 className="text-lg font-bold text-white">No listening history</h3>
-              <p className="text-sm text-[#b3b3b3] mt-1">
-                Songs you stream will be recorded here automatically.
+            <div className="ios-glass rounded-3xl text-center py-20 text-white/60">
+              <History className="w-12 h-12 mx-auto mb-3 opacity-45" />
+              <h3 className="font-display text-lg font-bold text-white">Belum ada riwayat putar</h3>
+              <p className="text-sm text-white/60 mt-1">
+                Lagu yang Anda dengarkan akan tercatat otomatis di sini.
               </p>
             </div>
           )}

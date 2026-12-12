@@ -35,7 +35,7 @@ export const AlbumDetail: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="space-y-6 pb-16">
+      <div className="space-y-6 pb-20">
         <HeroSkeleton />
         <div className="space-y-2">
           {[...Array(6)].map((_, i) => (
@@ -48,9 +48,9 @@ export const AlbumDetail: React.FC = () => {
 
   if (!album) {
     return (
-      <div className="text-center py-20 text-white/50">
+      <div className="ios-glass rounded-3xl text-center py-20 text-white/50">
         <Disc className="w-12 h-12 mx-auto mb-3 opacity-40" />
-        <h2 className="text-xl font-bold text-white">Album not found</h2>
+        <h2 className="font-display text-xl font-bold text-white">Album not found</h2>
       </div>
     );
   }
@@ -74,21 +74,34 @@ export const AlbumDetail: React.FC = () => {
   };
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-8 pb-24 md:pb-14">
       {/* Hero Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-end gap-6 p-6 sm:p-8 bg-gradient-to-b from-[#2a2a2a] via-[#161616] to-[#0a0a0a] rounded-3xl shadow-2xl border border-white/10 backdrop-blur-md">
-        <div className="w-44 h-44 sm:w-56 sm:h-56 rounded-2xl overflow-hidden shadow-2xl shrink-0 bg-[#1c1c1c] border border-white/10">
-          <img src={coverUrl} alt={album.name} className="w-full h-full object-cover" />
+      <div className="ios-glass flex flex-col sm:flex-row items-start sm:items-end gap-6 p-6 sm:p-8 rounded-3xl relative overflow-hidden">
+        <img
+          src={coverUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#050810]/85 via-[#050810]/55 to-[#050810]/45 pointer-events-none" />
+
+        <div className="relative z-10 w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden shadow-2xl shrink-0 bg-white/10 border border-white/20">
+          <img
+            src={coverUrl}
+            alt={album.name}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
         </div>
 
-        <div className="flex-1 min-w-0">
-          <span className="text-xs font-bold uppercase tracking-wider text-white/70">
+        <div className="relative z-10 flex-1 min-w-0">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-sky-200/80">
             Album
           </span>
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white mt-1 mb-3 leading-tight">
+          <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white mt-1 mb-3 leading-tight">
             {album.name}
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-white/70">
+          <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-white/75 font-mono-tabular">
             {album.artist?.name && (
               <span
                 onClick={() => {
@@ -100,22 +113,22 @@ export const AlbumDetail: React.FC = () => {
                     });
                   }
                 }}
-                className="font-bold text-white hover:underline cursor-pointer"
+                className="font-sans font-bold text-white hover:underline cursor-pointer"
               >
                 {album.artist.name}
               </span>
             )}
             {album.year && (
               <>
-                <span>•</span>
+                <span>·</span>
                 <span>{album.year}</span>
               </>
             )}
-            <span>•</span>
-            <span>{songs.length} songs</span>
+            <span>·</span>
+            <span>{songs.length} lagu</span>
             {totalDuration > 0 && (
               <>
-                <span>•</span>
+                <span>·</span>
                 <span>{formatDetailedDuration(totalDuration)}</span>
               </>
             )}
@@ -124,30 +137,30 @@ export const AlbumDetail: React.FC = () => {
       </div>
 
       {/* Action Buttons Bar */}
-      <div className="flex items-center gap-4 px-2">
+      <div className="flex items-center gap-3 px-1">
         <button
           onClick={handlePlayAll}
           disabled={songs.length === 0}
-          className="flex items-center gap-2 px-7 py-3 bg-white hover:bg-zinc-200 disabled:opacity-40 text-black font-bold rounded-full shadow-[0_4px_20px_rgba(255,255,255,0.25)] transition-all hover:scale-105 active:scale-95"
+          className="flex items-center gap-2 px-7 min-h-[44px] bg-white hover:bg-white/90 disabled:opacity-40 text-[#070a12] font-bold rounded-full shadow-lg shadow-white/20 transition-all active:scale-95 text-sm"
         >
-          <Play className="w-5 h-5 fill-current ml-0.5" /> Putar
+          <Play className="w-4 h-4 fill-current ml-0.5" /> Putar
         </button>
 
         <button
           onClick={handleShufflePlay}
           disabled={songs.length === 0}
-          className="p-3 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-colors"
-          title="Shuffle"
+          className="w-11 h-11 rounded-full ios-pill flex items-center justify-center text-white/80 hover:text-white transition-colors active:scale-95"
+          title="Acak"
         >
-          <Shuffle className="w-6 h-6" />
+          <Shuffle className="w-5 h-5" />
         </button>
       </div>
 
       {/* Track List */}
-      <div>
-        <div className="grid grid-cols-[auto_1fr_auto] md:grid-cols-[auto_1fr_auto] items-center gap-4 px-4 py-2 border-b border-white/10 text-xs font-semibold text-[#b3b3b3] uppercase tracking-wider mb-2">
+      <div className="ios-glass rounded-3xl p-2 sm:p-3">
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-4 px-4 py-2.5 border-b border-white/10 text-xs font-semibold text-white/55 uppercase tracking-wider mb-1">
           <span className="w-6 text-center">#</span>
-          <span>Title</span>
+          <span>Judul</span>
           <span className="w-12 text-right">
             <Clock className="w-4 h-4 inline" />
           </span>

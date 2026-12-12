@@ -2,13 +2,14 @@ import { create } from 'zustand';
 import { Song, RepeatMode, LyricsData } from '../types';
 import { audioEngine } from '../lib/audioEngine';
 import { api } from '../lib/api';
-import { shuffleArray } from '../lib/utils';
+import { shuffleArray, normalizeSong, getSongDisplayMeta, isGenericArtistLabel } from '../lib/utils';
 import { useLibraryStore } from './libraryStore';
 
 interface PlayerState {
   currentSong: Song | null;
   isPlaying: boolean;
   isBuffering: boolean;
+  streamSource: string | null;
   isAutoplayBlocked: boolean;
   currentTime: number;
   duration: number;
@@ -59,13 +60,18 @@ function loadSavedState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const p = JSON.parse(raw);
+      const restoredQueue = Array.isArray(p.queue) ? p.queue.map((s: any) => normalizeSong(s)) : [];
+      const restoredOriginal = Array.isArray(p.originalQueue)
+        ? p.originalQueue.map((s: any) => normalizeSong(s))
+        : restoredQueue;
+      const restoredCurrent = p.currentSong ? normalizeSong(p.currentSong) : null;
       return {
-        currentSong: p.currentSong || null,
-        queue: Array.isArray(p.queue) ? p.queue : [],
+        currentSong: restoredCurrent,
+        queue: restoredQueue,
         queueIndex: typeof p.queueIndex === 'number' ? p.queueIndex : -1,
-        originalQueue: Array.isArray(p.originalQueue) ? p.originalQueue : (Array.isArray(p.queue) ? p.queue : []),
+        originalQueue: restoredOriginal,
         currentTime: typeof p.currentTime === 'number' ? p.currentTime : 0,
-        duration: p.currentSong?.duration || 0,
+        duration: restoredCurrent?.duration || 0,
         volume: typeof p.volume === 'number' ? p.volume : (isNaN(savedVolume) ? 80 : savedVolume),
         repeatMode: p.repeatMode || savedRepeat,
         isShuffle: typeof p.isShuffle === 'boolean' ? p.isShuffle : savedShuffle,
@@ -109,16 +115,51 @@ function persistState(state: {
 
 const restored = loadSavedState();
 
+let lastPreloadedVideoId: string | null = null;
+let lastUpNextPreloadedId: string | null = null;
+
 export const usePlayerStore = create<PlayerState>((set, get) => {
   // Sync with audioEngine events
-  audioEngine.subscribe(({ currentTime, duration, isPlaying, isBuffering }) => {
+  audioEngine.subscribe(({ currentTime, duration, isPlaying, isBuffering, streamSource }) => {
     const state = get();
     set({
       currentTime,
       duration: duration > 0 ? duration : state.duration,
       isPlaying,
       isBuffering,
+      streamSource: streamSource !== undefined ? streamSource : state.streamSource,
     });
+
+    // Gapless background preloading: warm next track's AppleCloud stream ~12s before current ends
+    if (isPlaying && duration > 20 && currentTime >= duration - 12 && state.currentSong) {
+      if (state.queueIndex + 1 < state.queue.length) {
+        const nextTrack = state.queue[state.queueIndex + 1];
+        if (nextTrack?.videoId && nextTrack.videoId !== lastPreloadedVideoId) {
+          lastPreloadedVideoId = nextTrack.videoId;
+          audioEngine.preloadSong(nextTrack);
+        }
+      } else if (state.repeatMode === 'all' && state.queue.length > 0) {
+        const nextTrack = state.queue[0];
+        if (nextTrack?.videoId && nextTrack.videoId !== lastPreloadedVideoId) {
+          lastPreloadedVideoId = nextTrack.videoId;
+          audioEngine.preloadSong(nextTrack);
+        }
+      } else if (
+        state.currentSong.videoId &&
+        state.currentSong.videoId !== lastUpNextPreloadedId
+      ) {
+        lastUpNextPreloadedId = state.currentSong.videoId;
+        api
+          .getUpNext(state.currentSong.videoId)
+          .then((tracks) => {
+            if (tracks.length > 0 && tracks[0]?.videoId) {
+              lastPreloadedVideoId = tracks[0].videoId;
+              audioEngine.preloadSong(tracks[0]);
+            }
+          })
+          .catch(() => {});
+      }
+    }
 
     // Auto save playback progress periodically
     persistState({
@@ -166,6 +207,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     currentSong: restored?.currentSong || null,
     isPlaying: false,
     isBuffering: false,
+    streamSource: null,
     isAutoplayBlocked: false,
     currentTime: restored?.currentTime || 0,
     duration: restored?.duration || 0,
@@ -190,46 +232,43 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     playSong: (song: Song, queueList?: Song[]) => {
+      const canonicalSong = normalizeSong(song);
       let finalQueue = get().queue;
       let currentIndex = -1;
 
       if (queueList && queueList.length > 0) {
-        finalQueue = [...queueList];
-        currentIndex = finalQueue.findIndex((s) => s.videoId === song.videoId);
+        finalQueue = queueList.map((s) => normalizeSong(s));
+        currentIndex = finalQueue.findIndex((s) => s.videoId === canonicalSong.videoId);
         if (currentIndex === -1) {
-          finalQueue.unshift(song);
+          finalQueue.unshift(canonicalSong);
           currentIndex = 0;
         }
       } else {
-        // If not in current queue, add it
-        const existingIdx = finalQueue.findIndex((s) => s.videoId === song.videoId);
+        const existingIdx = finalQueue.findIndex((s) => s.videoId === canonicalSong.videoId);
         if (existingIdx !== -1) {
+          finalQueue = finalQueue.map((s, idx) => (idx === existingIdx ? canonicalSong : s));
           currentIndex = existingIdx;
         } else {
-          finalQueue = [...finalQueue, song];
+          finalQueue = [...finalQueue, canonicalSong];
           currentIndex = finalQueue.length - 1;
         }
       }
 
       set({
-        currentSong: song,
+        currentSong: canonicalSong,
         queue: finalQueue,
-        originalQueue: queueList ? [...queueList] : get().originalQueue,
+        originalQueue: queueList ? queueList.map((s) => normalizeSong(s)) : get().originalQueue,
         queueIndex: currentIndex,
         currentTime: 0,
-        duration: song.duration || 0,
+        duration: canonicalSong.duration || 0,
         isPlaying: true,
         lyrics: null,
       });
 
-      // Add to recently played history in libraryStore
-      useLibraryStore.getState().addToHistory(song);
+      useLibraryStore.getState().addToHistory(canonicalSong);
+      audioEngine.playSong(canonicalSong);
 
-      // Play via audioEngine
-      audioEngine.playSong(song);
-
-      // Register MediaSession with lockscreen and notification callbacks
-      audioEngine.updateMediaSession(song, {
+      audioEngine.updateMediaSession(canonicalSong, {
         onPlay: () => {
           audioEngine.resume();
           set({ isPlaying: true });
@@ -243,7 +282,34 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         onSeek: (sec: number) => get().seekTo(sec),
       });
 
-      // Fetch lyrics in background
+      // Hydrate missing artist or album fields in background if needed without overwriting valid display title
+      if (isGenericArtistLabel(canonicalSong.artist?.name) && canonicalSong.videoId) {
+        api
+          .getSong(canonicalSong.videoId)
+          .then((hydrated) => {
+            const active = get().currentSong;
+            if (!active || active.videoId !== canonicalSong.videoId) return;
+            const mergedSong: Song = {
+              ...active,
+              artist: !isGenericArtistLabel(hydrated.artist?.name)
+                ? hydrated.artist
+                : active.artist,
+              album: active.album || hydrated.album,
+              duration: active.duration || hydrated.duration,
+            };
+            set((s) => ({
+              currentSong: mergedSong,
+              queue: s.queue.map((q) => (q.videoId === mergedSong.videoId ? mergedSong : q)),
+            }));
+            audioEngine.updateMediaSession(mergedSong);
+            const curLyrics = get().lyrics;
+            if (!curLyrics?.syncedLyrics?.length && !curLyrics?.plainLyrics) {
+              get().fetchLyrics();
+            }
+          })
+          .catch(() => {});
+      }
+
       get().fetchLyrics();
     },
 
@@ -260,16 +326,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
 
-    nextSong: () => {
-      const { queue, queueIndex, repeatMode, playSong } = get();
+    nextSong: async () => {
+      const { queue, queueIndex, repeatMode, currentSong, playSong } = get();
       if (queue.length === 0) return;
 
       let nextIndex = queueIndex + 1;
       if (nextIndex >= queue.length) {
         if (repeatMode === 'all') {
           nextIndex = 0;
+        } else if (currentSong?.videoId) {
+          // Fetch related "Up Next" tracks from ytmusic-api endpoint for continuous background playback
+          const upNextTracks = await api.getUpNext(currentSong.videoId);
+          const existingIds = new Set(queue.map((q) => q.videoId));
+          const freshTracks = upNextTracks.filter((t) => t?.videoId && !existingIds.has(t.videoId));
+          const nextPool = freshTracks.length > 0 ? freshTracks : upNextTracks;
+          if (nextPool.length > 0) {
+            const expandedQueue = [...queue, ...nextPool];
+            set({ queue: expandedQueue });
+            playSong(nextPool[0], expandedQueue);
+            return;
+          }
+          audioEngine.pause();
+          set({ isPlaying: false });
+          return;
         } else {
-          // Finished queue
           audioEngine.pause();
           set({ isPlaying: false });
           return;
@@ -363,7 +443,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     addToQueue: (song: Song) => {
       const { queue } = get();
-      set({ queue: [...queue, song] });
+      set({ queue: [...queue, normalizeSong(song)] });
     },
 
     removeFromQueue: (index: number) => {
@@ -411,20 +491,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     setQueueOpen: (open: boolean) => set({ isQueueOpen: open }),
 
     fetchLyrics: async (customTitle?: string, customArtist?: string, force?: boolean) => {
-      const { currentSong } = get();
+      const { currentSong, duration } = get();
       if (!currentSong) return;
+
+      const requestedVideoId = currentSong.videoId;
+      const meta = getSongDisplayMeta(currentSong);
+      const effectiveDuration = (currentSong.duration && currentSong.duration > 0)
+        ? currentSong.duration
+        : (duration && duration > 0 ? duration : undefined);
 
       set({ isLoadingLyrics: true });
       try {
         const lyrics = await api.getLyrics(
-          currentSong.videoId,
-          customTitle || currentSong.name,
-          customArtist || currentSong.artist?.name,
-          currentSong.duration,
+          requestedVideoId,
+          customTitle || meta.title,
+          customArtist || (isGenericArtistLabel(meta.artist) ? '' : meta.artist),
+          effectiveDuration,
           force
         );
+        // Guard against race condition if user skipped to another song while lyrics were loading
+        if (get().currentSong?.videoId !== requestedVideoId) return;
         set({ lyrics, isLoadingLyrics: false });
       } catch {
+        if (get().currentSong?.videoId !== requestedVideoId) return;
         set({ lyrics: null, isLoadingLyrics: false });
       }
     },

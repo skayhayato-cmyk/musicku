@@ -15,6 +15,7 @@ interface UIState {
   toasts: ToastMessage[];
   isCreatePlaylistOpen: boolean;
   songToAddToPlaylist: Song | null;
+  pendingSongForNewPlaylist: Song | null;
 
   // Actions
   navigate: (
@@ -28,7 +29,7 @@ interface UIState {
   setSearchQuery: (query: string) => void;
   addToast: (title: string, description?: string, type?: 'success' | 'info' | 'error') => void;
   removeToast: (id: string) => void;
-  setCreatePlaylistOpen: (open: boolean) => void;
+  setCreatePlaylistOpen: (open: boolean, pendingSong?: Song | null) => void;
   setSongToAddToPlaylist: (song: Song | null) => void;
 }
 
@@ -41,6 +42,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   toasts: [],
   isCreatePlaylistOpen: false,
   songToAddToPlaylist: null,
+  pendingSongForNewPlaylist: null,
 
   navigate: (page, item) => {
     const { historyStack, historyIndex } = get();
@@ -98,6 +100,10 @@ export const useUIStore = create<UIState>((set, get) => ({
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));
   },
 
-  setCreatePlaylistOpen: (open: boolean) => set({ isCreatePlaylistOpen: open }),
+  setCreatePlaylistOpen: (open: boolean, pendingSong?: Song | null) =>
+    set({
+      isCreatePlaylistOpen: open,
+      pendingSongForNewPlaylist: open ? pendingSong || null : null,
+    }),
   setSongToAddToPlaylist: (song: Song | null) => set({ songToAddToPlaylist: song }),
 }));

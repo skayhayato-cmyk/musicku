@@ -3,8 +3,8 @@ import { Song } from '../../types';
 import { usePlayerStore } from '../../store/playerStore';
 import { useLibraryStore } from '../../store/libraryStore';
 import { useUIStore } from '../../store/uiStore';
-import { getBestThumbnail } from '../../lib/utils';
-import { Play, Pause, Heart, Plus, MoreVertical } from 'lucide-react';
+import { getBestThumbnail, getSongDisplayMeta } from '../../lib/utils';
+import { Play, Pause, Heart, Plus } from 'lucide-react';
 
 interface SongCardProps {
   song: Song;
@@ -19,6 +19,7 @@ export const SongCard: React.FC<SongCardProps> = ({ song, playlistContext }) => 
   const isCurrent = currentSong?.videoId === song.videoId;
   const liked = isLiked(song.videoId);
   const coverUrl = getBestThumbnail(song.thumbnails);
+  const meta = getSongDisplayMeta(song);
 
   const handlePlayClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -33,8 +34,8 @@ export const SongCard: React.FC<SongCardProps> = ({ song, playlistContext }) => 
     e.stopPropagation();
     const nowLiked = toggleLike(song);
     addToast(
-      nowLiked ? 'Added to Liked Songs' : 'Removed from Liked Songs',
-      song.name,
+      nowLiked ? 'Ditambahkan ke Lagu Disukai' : 'Dihapus dari Lagu Disukai',
+      meta.title,
       'success'
     );
   };
@@ -44,19 +45,20 @@ export const SongCard: React.FC<SongCardProps> = ({ song, playlistContext }) => 
       onClick={handlePlayClick}
       className="group relative ios-glass-card p-3 rounded-2xl cursor-pointer flex flex-col active:scale-[0.98]"
     >
-      <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-2.5 bg-[#242424] shadow-md">
+      <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-2.5 bg-white/[0.06] shadow-md border border-white/10">
         <img
           src={coverUrl}
-          alt={song.name}
+          alt={meta.title}
+          referrerPolicy="no-referrer"
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
           decoding="async"
         />
 
-        {/* Floating Play Button */}
+        {/* Floating Liquid Play Button */}
         <button
           onClick={handlePlayClick}
-          className={`absolute bottom-2.5 right-2.5 w-11 h-11 rounded-full bg-white hover:bg-zinc-200 text-black shadow-xl shadow-white/20 flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 ${
+          className={`absolute bottom-2.5 right-2.5 w-11 h-11 rounded-full ios-pill-active flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 ${
             isCurrent
               ? 'opacity-100 translate-y-0'
               : 'opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0'
@@ -70,16 +72,17 @@ export const SongCard: React.FC<SongCardProps> = ({ song, playlistContext }) => 
           )}
         </button>
 
-        {/* Like badge in top-right */}
+        {/* Like button */}
         <button
           onClick={handleLikeClick}
-          className={`absolute top-2 right-2 p-1.5 rounded-full bg-black/50 backdrop-blur-sm transition-opacity ${
+          aria-label={liked ? 'Remove from Liked Songs' : 'Add to Liked Songs'}
+          className={`absolute top-2 right-2 w-8 h-8 rounded-full ios-glass flex items-center justify-center transition-opacity ${
             liked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
           } hover:scale-110`}
         >
           <Heart
             className={`w-4 h-4 ${
-              liked ? 'fill-white text-white' : 'text-white/80 hover:text-white'
+              liked ? 'fill-white text-white' : 'text-white/85 hover:text-white'
             }`}
           />
         </button>
@@ -88,15 +91,15 @@ export const SongCard: React.FC<SongCardProps> = ({ song, playlistContext }) => 
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h3
-            className={`font-semibold text-sm truncate leading-tight ${
-              isCurrent ? 'text-white font-bold' : 'text-white group-hover:text-white'
+            className={`font-display font-bold text-sm tracking-tight truncate leading-tight ${
+              isCurrent ? 'text-sky-200' : 'text-white'
             }`}
-            title={song.name}
+            title={meta.title}
           >
-            {song.name}
+            {meta.title}
           </h3>
-          <p className="text-xs text-[#b3b3b3] truncate mt-1 hover:underline">
-            {song.artist?.name || 'Unknown Artist'}
+          <p className="text-xs font-medium text-white/70 truncate mt-1" title={meta.artist}>
+            {meta.artist}
           </p>
         </div>
 
@@ -105,8 +108,9 @@ export const SongCard: React.FC<SongCardProps> = ({ song, playlistContext }) => 
             e.stopPropagation();
             setSongToAddToPlaylist(song);
           }}
-          className="opacity-0 group-hover:opacity-100 text-[#b3b3b3] hover:text-white p-1 transition-opacity shrink-0"
-          title="Add to playlist"
+          className="opacity-0 group-hover:opacity-100 text-white/60 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition-all shrink-0"
+          title="Tambahkan ke playlist"
+          aria-label="Add to playlist"
         >
           <Plus className="w-4 h-4" />
         </button>

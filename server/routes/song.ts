@@ -3,6 +3,7 @@ import {
   handleHome,
   handleRandomSongs,
   handleSong,
+  handleUpNext,
   handleAlbum,
   handleArtist,
   handlePlaylist,
@@ -36,6 +37,15 @@ router.get('/song/:videoId', async (req: Request, res: Response): Promise<void> 
   } catch (err) {
     console.error('Error fetching song:', err);
     res.status(500).json({ error: 'Failed to fetch song' });
+  }
+});
+
+router.get('/up-next/:videoId', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json(await handleUpNext(req.params.videoId));
+  } catch (err) {
+    console.error('Error fetching up-next songs:', err);
+    res.json({ songs: [] });
   }
 });
 
