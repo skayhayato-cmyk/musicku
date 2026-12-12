@@ -3,6 +3,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/ytmusic/(.*)",
+      "destination": "/api/ytmusic"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },

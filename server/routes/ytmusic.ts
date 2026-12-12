@@ -162,7 +162,10 @@ router.get('/stream/:videoId', async (req: Request, res: Response): Promise<void
   try {
     const streamInfo = await resolveAudioStream(videoId, title, artist, duration);
     if (streamInfo) {
-      const proxyUrl = `/api/audio-proxy?url=${encodeURIComponent(streamInfo.streamUrl)}&id=${encodeURIComponent(videoId)}`;
+      // Vercel has no audio proxy function, so the player uses the direct stream URL there
+      const proxyUrl = process.env.VERCEL
+        ? null
+        : `/api/audio-proxy?url=${encodeURIComponent(streamInfo.streamUrl)}&id=${encodeURIComponent(videoId)}`;
       res.json({
         success: true,
         videoId,
