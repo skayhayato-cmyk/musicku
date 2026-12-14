@@ -24,24 +24,9 @@ const Poster = lazy(() => import('./pages/Poster'));
 
 export default function App() {
   const { activePage } = useUIStore();
-  const {
-    currentSong,
-    togglePlay,
-    nextSong,
-    previousSong,
-    seekTo,
-    currentTime,
-    volume,
-    setVolume,
-    toggleMute,
-    isNowPlayingOpen,
-    setNowPlayingOpen,
-    isQueueOpen,
-    setQueueOpen,
-    isLyricsOpen,
-    setLyricsOpen,
-  } = usePlayerStore();
+  const { currentSong } = usePlayerStore();
 
+  // Registered once. Re-registering while a key press is being handled would drop that press.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -52,6 +37,22 @@ export default function App() {
       ) {
         return;
       }
+      const {
+        togglePlay,
+        nextSong,
+        previousSong,
+        seekTo,
+        currentTime,
+        volume,
+        setVolume,
+        toggleMute,
+        isNowPlayingOpen,
+        setNowPlayingOpen,
+        isQueueOpen,
+        setQueueOpen,
+        isLyricsOpen,
+        setLyricsOpen,
+      } = usePlayerStore.getState();
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -92,22 +93,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    togglePlay,
-    nextSong,
-    previousSong,
-    seekTo,
-    currentTime,
-    volume,
-    setVolume,
-    toggleMute,
-    isNowPlayingOpen,
-    setNowPlayingOpen,
-    isQueueOpen,
-    setQueueOpen,
-    isLyricsOpen,
-    setLyricsOpen,
-  ]);
+  }, []);
 
   const renderContent = () => {
     switch (activePage) {

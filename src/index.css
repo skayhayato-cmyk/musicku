@@ -335,3 +335,35 @@ body {
     transition: none !important;
   }
 }
+
+/* Foto Live: slow camera drift, light sweep and a breathing glow behind the cover */
+@keyframes nm-live-drift {
+  0%, 100% { transform: scale(1.04) translate3d(0, 0, 0); }
+  25% { transform: scale(1.14) translate3d(-3%, 2%, 0); }
+  50% { transform: scale(1.09) translate3d(2.5%, -2.5%, 0); }
+  75% { transform: scale(1.17) translate3d(2%, 2.5%, 0); }
+}
+
+@keyframes nm-live-sweep {
+  0%, 55% { background-position: 160% 0; }
+  100% { background-position: -60% 0; }
+}
+
+@keyframes nm-live-glow {
+  0%, 100% { transform: scale(1.02); opacity: 0.35; }
+  50% { transform: scale(1.12); opacity: 0.6; }
+}
+
+.nm-live-drift { animation: nm-live-drift 16s ease-in-out infinite; will-change: transform; }
+
+.nm-live-sweep {
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.16) 50%, transparent 60%);
+  background-size: 250% 100%;
+  animation: nm-live-sweep 7s linear infinite;
+}
+
+.nm-live-glow { filter: blur(34px); animation: nm-live-glow 4.5s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-live-drift, .nm-live-sweep, .nm-live-glow { animation: none; }
+}

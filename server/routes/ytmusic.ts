@@ -8,6 +8,7 @@ import {
   handleUpNext,
   handleAlbum,
   handleArtist,
+  handleArtistSongs,
   handlePlaylist,
   handleLyrics,
 } from '../handlers.js';
@@ -123,6 +124,15 @@ router.get('/artist/:artistId', async (req: Request, res: Response): Promise<voi
   } catch (err) {
     console.error('YTMusic /artist error:', err);
     res.status(500).json({ error: 'Failed to fetch artist' });
+  }
+});
+
+router.get('/artist/:artistId/songs', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json(await handleArtistSongs(req.params.artistId));
+  } catch (err) {
+    console.error('YTMusic /artist songs error:', err);
+    res.status(500).json({ error: 'Failed to fetch artist songs' });
   }
 });
 

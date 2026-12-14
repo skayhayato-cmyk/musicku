@@ -6,6 +6,7 @@ import { getBestThumbnail, getSongDisplayMeta } from '../../lib/utils';
 import { ProgressBar } from './ProgressBar';
 import { VolumeControl } from './VolumeControl';
 import { LyricsView } from './LyricsView';
+import { LiveCover } from './LiveCover';
 import {
   ChevronDown,
   Play,
@@ -24,7 +25,6 @@ import {
   Smartphone,
   Headphones,
   Maximize2,
-  Music2,
   ChevronUp,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -272,14 +272,13 @@ export const NowPlaying: React.FC = () => {
               {/* 1A. MOBILE SINGLE COLUMN */}
               <div className="md:hidden flex-1 flex flex-col justify-between py-1 min-h-0">
                 <div className="w-full flex items-center justify-center my-auto pt-1 pb-1">
-                  <div className="w-full aspect-square max-w-[296px] sm:max-w-[330px] rounded-3xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.65)] border border-white/25 relative group bg-white/5">
-                    <img
-                      src={coverUrl}
-                      alt={songMeta.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                  </div>
+                  <LiveCover
+                    songId={currentSong.videoId}
+                    coverUrl={coverUrl}
+                    title={songMeta.title}
+                    playing={isPlaying}
+                    className="w-full aspect-square max-w-[296px] sm:max-w-[330px]"
+                  />
                 </div>
 
                 {/* Single line active lyric preview */}
@@ -449,17 +448,13 @@ export const NowPlaying: React.FC = () => {
               {/* 1B. TABLET & DESKTOP DUAL-PANE STUDIO LAYOUT */}
               <div className="hidden md:flex flex-1 min-h-0 gap-8 lg:gap-12 py-3 items-stretch">
                 <div className="w-5/12 lg:w-4/12 flex flex-col justify-between py-2">
-                  <div className="w-full aspect-square max-w-[320px] lg:max-w-[350px] mx-auto rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.65)] border border-white/25 relative group bg-white/5">
-                    <img
-                      src={coverUrl}
-                      alt={songMeta.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                    <div className="absolute top-3 left-3 w-8 h-8 rounded-full ios-glass flex items-center justify-center text-white/90">
-                      <Music2 className="w-4 h-4" />
-                    </div>
-                  </div>
+                  <LiveCover
+                    songId={currentSong.videoId}
+                    coverUrl={coverUrl}
+                    title={songMeta.title}
+                    playing={isPlaying}
+                    className="w-full aspect-square max-w-[320px] lg:max-w-[350px] mx-auto"
+                  />
 
                   <div className="w-full flex items-center justify-between mt-4 mb-2">
                     <div className="min-w-0 flex-1 pr-3">

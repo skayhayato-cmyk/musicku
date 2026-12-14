@@ -134,3 +134,35 @@ export function drawWarped(
     }
   }
 }
+
+/**
+ * A card lying on the ground. All cards share one camera, so a card moved further up the
+ * poster also gets smaller. `rotate` turns the card on the ground.
+ */
+export function createFloorProjector(
+  width: number,
+  height: number,
+  center: Point,
+  rotate: number,
+  sceneWidth: number,
+  sceneHeight: number
+): Projector {
+  const horizon = sceneHeight * 0.12;
+  // At this height on the poster a card is drawn at its set width
+  const camera = sceneHeight * 0.66 - horizon;
+  const focal = sceneHeight;
+  const z0 = (camera * focal) / Math.max(center[1] - horizon, camera * 0.35);
+  const x0 = ((center[0] - sceneWidth / 2) * z0) / focal;
+  const sin = Math.sin(rad(rotate));
+  const cos = Math.cos(rad(rotate));
+
+  return (u, v) => {
+    const x = (u - 0.5) * width;
+    const y = (v - 0.5) * height;
+    const z = Math.max(z0 - (x * sin + y * cos), focal * 0.2);
+    return [
+      sceneWidth / 2 + ((x0 + x * cos - y * sin) * focal) / z,
+      horizon + (camera * focal) / z,
+    ];
+  };
+}

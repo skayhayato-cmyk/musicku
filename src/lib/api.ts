@@ -149,6 +149,14 @@ export const api = {
     };
   },
 
+  async getArtistSongs(artistId: string): Promise<Song[]> {
+    const data = await fetchJson<{ songs: Song[] }>(
+      `/api/ytmusic/artist/${encodeURIComponent(artistId)}/songs`,
+      0
+    );
+    return (data.songs || []).map((s) => normalizeSong(s));
+  },
+
   async getAlbum(albumId: string): Promise<Album> {
     const data = await fetchJson<Album>(`/api/ytmusic/album/${encodeURIComponent(albumId)}`);
     return {
