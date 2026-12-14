@@ -113,6 +113,18 @@ async function verifyStreamPlayable(url: string): Promise<boolean> {
   }
 }
 
+/** True when the address is an unencrypted HLS playlist with audio segments */
+async function verifyPlaylist(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    if (!res.ok) return false;
+    const text = await res.text();
+    return text.startsWith('#EXTM3U') && !/#EXT-X-KEY:METHOD=(?!NONE)/.test(text) && /#EXTINF/.test(text);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Normalize string for music comparison
  */
@@ -153,12 +165,13 @@ function matchSong(
   candTitle: string,
   uploader: string,
   candidateSec?: number | string,
-  expectedSec?: number
+  expectedSec?: number,
+  tolerance: number = COPY_TOLERANCE_SEC
 ): 0 | 1 | 2 {
   const rawCandTitle = (candTitle || '').toLowerCase();
   const rawReqTitle = (reqTitle || '').toLowerCase();
   if (VARIANT_WORDS.some((w) => w.test(rawCandTitle) && !w.test(rawReqTitle))) return 0;
-  if (!isSameVersion(candidateSec, expectedSec)) return 0;
+  if (tolerance <= SYNC_TOLERANCE_SEC ? !isSameVersion(candidateSec, expectedSec) : Math.abs(Number(candidateSec) - Number(expectedSec)) > tolerance) return 0;
 
   const normReqTitle = normalizeMusicText(reqTitle);
   const normCandTitle = normalizeMusicText(candTitle);
@@ -177,11 +190,13 @@ function matchSong(
 
   // A copy must name the artist and have almost exactly the same length, so the lyrics still line up
   const drift = Math.abs(Number(candidateSec) - Number(expectedSec));
-  if (!(drift <= COPY_TOLERANCE_SEC)) return 0;
+  if (!(drift <= tolerance)) return 0;
   return isByArtist(reqArtist, rawCandTitle.replace(/[()\[\]]/g, ' ')) ? 1 : 0;
 }
 
 const COPY_TOLERANCE_SEC = Math.min(2, SYNC_TOLERANCE_SEC);
+/** The app looks lyrics up by the real length of what plays, so it can accept copies that differ a little more */
+const APP_COPY_TOLERANCE_SEC = 10;
 
 interface AudioMatch {
   streamUrl: string;
@@ -288,7 +303,8 @@ async function getSoundCloudClientId(): Promise<string | null> {
 async function resolveSoundCloudStream(
   title?: string,
   artist?: string,
-  expectedDuration?: number
+  expectedDuration?: number,
+  allowHls = false
 ): Promise<AudioMatch | null> {
   if (!title) return null;
   const cleanTitle = normalizeMusicText(title);
@@ -306,33 +322,42 @@ async function resolveSoundCloudStream(
     });
 
     // The artist's own upload first, then the copy whose length is closest
+    const tolerance = allowHls ? APP_COPY_TOLERANCE_SEC : COPY_TOLERANCE_SEC;
     const rank = (t: any) =>
-      matchSong(title, artist, t.name || '', t.user?.name || '', t.durationInSec, expectedDuration);
+      matchSong(title, artist, t.name || '', t.user?.name || '', t.durationInSec, expectedDuration, tolerance);
     const drift = (t: any) =>
       expectedDuration && t.durationInSec ? Math.abs(t.durationInSec - expectedDuration) : 0;
     const candidates = results
       .filter((track: any) => track?.formats?.length && rank(track) > 0)
       .sort((a: any, b: any) => rank(b) - rank(a) || drift(a) - drift(b));
 
-    for (const track of candidates) {
-      const prog = track.formats.find(
+    for (const track of candidates.slice(0, 4)) {
+      const formats: any[] = track.formats || [];
+      const prog = formats.find(
         (f: any) => f?.format?.protocol === 'progressive' && f?.url && !f.snipped && !f.url.includes('/preview')
       );
-      if (!prog?.url) continue;
+      // SoundCloud now serves most uploads only as HLS. Plain HLS is used; encrypted (DRM) HLS never is.
+      const hls = allowHls
+        ? formats.find((f: any) => f?.format?.protocol === 'hls' && f?.url && !f.snipped && String(f.format?.mime_type || '').includes('mp4')) ||
+          formats.find((f: any) => f?.format?.protocol === 'hls' && f?.url && !f.snipped)
+        : null;
+      const choice = prog || hls;
+      if (!choice?.url) continue;
 
       try {
-        const mediaRes = await fetch(`${prog.url}?client_id=${encodeURIComponent(cid)}`, {
+        const mediaRes = await fetch(`${choice.url}?client_id=${encodeURIComponent(cid)}`, {
           signal: AbortSignal.timeout(2500),
         });
         if (!mediaRes.ok) continue;
         const mediaJson = await mediaRes.json();
         const streamUrl = mediaJson?.url;
-        if (streamUrl && !streamUrl.includes('preview') && (await verifyStreamPlayable(streamUrl))) {
-          return {
-            streamUrl,
-            mimeType: prog.format?.mime_type || 'audio/mpeg',
-            official: rank(track) === 2,
-          };
+        if (!streamUrl || streamUrl.includes('preview')) continue;
+        if (choice === prog) {
+          if (await verifyStreamPlayable(streamUrl)) {
+            return { streamUrl, mimeType: prog.format?.mime_type || 'audio/mpeg', official: rank(track) === 2 };
+          }
+        } else if (await verifyPlaylist(streamUrl)) {
+          return { streamUrl, mimeType: 'application/x-mpegURL', official: rank(track) === 2 };
         }
       } catch {
         // try next matching track
@@ -351,7 +376,8 @@ async function resolveSoundCloudStream(
 async function resolveAudiusStream(
   title?: string,
   artist?: string,
-  expectedDuration?: number
+  expectedDuration?: number,
+  forApp = false
 ): Promise<AudioMatch | null> {
   if (!title) return null;
   const cleanTitle = normalizeMusicText(title);
@@ -371,7 +397,10 @@ async function resolveAudiusStream(
       .filter((t: any) => t?.id && t?.is_streamable !== false)
       .map((t: any) => ({
         id: t.id,
-        rank: matchSong(title, artist, t.title || '', t.user?.name || t.user?.handle || '', t.duration, expectedDuration),
+        rank: matchSong(
+          title, artist, t.title || '', t.user?.name || t.user?.handle || '', t.duration, expectedDuration,
+          forApp ? APP_COPY_TOLERANCE_SEC : COPY_TOLERANCE_SEC
+        ),
       }))
       .filter((t: any) => t.rank > 0)
       .sort((a: any, b: any) => b.rank - a.rank);
@@ -459,19 +488,28 @@ async function tryPipedInstance(
 // The player starts YouTube when nothing is found, so a slow source must not hold the song back
 const RESOLVE_BUDGET_MS = 2800;
 const CATALOG_TIMEOUT_MS = 2400;
+// The Android app looks songs up ahead of time and has no YouTube fallback, so it can wait longer
+const APP_RESOLVE_BUDGET_MS = 8000;
+const APP_CATALOG_TIMEOUT_MS = 7000;
+
+export interface ResolveOptions {
+  /** The caller can play HLS playlists (the Android app); the web player cannot */
+  hls?: boolean;
+}
 
 export function resolveAudioStream(
   videoId: string,
   title?: string,
   artist?: string,
-  expectedDuration?: number
+  expectedDuration?: number,
+  options: ResolveOptions = {}
 ): Promise<{ streamUrl: string; mimeType: string; source?: string } | null> {
   let timer: ReturnType<typeof setTimeout>;
   const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), RESOLVE_BUDGET_MS);
+    timer = setTimeout(() => resolve(null), options.hls ? APP_RESOLVE_BUDGET_MS : RESOLVE_BUDGET_MS);
   });
   return Promise.race([
-    findAudioStream(videoId, title, artist, expectedDuration),
+    findAudioStream(videoId, title, artist, expectedDuration, options),
     deadline,
   ]).finally(() => clearTimeout(timer));
 }
@@ -483,11 +521,13 @@ async function findAudioStream(
   videoId: string,
   title?: string,
   artist?: string,
-  expectedDuration?: number
+  expectedDuration?: number,
+  options: ResolveOptions = {}
 ): Promise<{ streamUrl: string; mimeType: string; source?: string } | null> {
+  const cacheKey = options.hls ? `${videoId}:hls` : videoId;
   // 1. Check memory cache for this exact videoId
   if (videoId && /^[a-zA-Z0-9-_]{11}$/.test(videoId)) {
-    const cached = streamCache.get(videoId);
+    const cached = streamCache.get(cacheKey);
     if (cached && Date.now() < cached.expireAt) {
       return { streamUrl: cached.streamUrl, mimeType: cached.mimeType, source: cached.source };
     }
@@ -497,6 +537,18 @@ async function findAudioStream(
   let resolvedTitle = title;
   let resolvedArtist = artist;
   let resolvedDuration = expectedDuration;
+  // Copies by other uploaders are only trusted when the length matches, so find the length first
+  if (options.hls && resolvedTitle && !(resolvedDuration && resolvedDuration > 0) && videoId && /^[a-zA-Z0-9-_]{11}$/.test(videoId)) {
+    try {
+      const info: any = await Promise.race([
+        handleSong(videoId),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
+      if (info && typeof info.duration === 'number' && info.duration > 0) resolvedDuration = info.duration;
+    } catch {
+      // continue without the length
+    }
+  }
   if (!resolvedTitle && videoId && /^[a-zA-Z0-9-_]{11}$/.test(videoId)) {
     try {
       const info: any = await handleSong(videoId);
@@ -517,13 +569,13 @@ async function findAudioStream(
     const args = [resolvedTitle, resolvedArtist, resolvedDuration] as const;
     const lookups = [
       { source: 'applecloud-aac', ttlMin: 360, find: resolveJioSaavnStream(...args) },
-      { source: 'applecloud-mp3', ttlMin: 45, find: resolveSoundCloudStream(...args) },
-      { source: 'audius-mp3', ttlMin: 60, find: resolveAudiusStream(...args) },
+      { source: 'applecloud-mp3', ttlMin: 45, find: resolveSoundCloudStream(...args, options.hls === true) },
+      { source: 'audius-mp3', ttlMin: 60, find: resolveAudiusStream(...args, options.hls === true) },
     ].map(({ source, ttlMin, find }) => {
       // One slow catalog must not cost us the answers of the others
       const inTime = Promise.race([
         find.catch(() => null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), CATALOG_TIMEOUT_MS)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), options.hls ? APP_CATALOG_TIMEOUT_MS : CATALOG_TIMEOUT_MS)),
       ]);
       return inTime.then((match) => (match ? { ...match, source, ttlMin } : null));
     });
@@ -538,7 +590,7 @@ async function findAudioStream(
     if (found) {
       const { streamUrl, mimeType, source, ttlMin } = found;
       if (videoId) {
-        streamCache.set(videoId, {
+        streamCache.set(cacheKey, {
           streamUrl,
           proxyUrl: `/api/audio-proxy?url=${encodeURIComponent(streamUrl)}&id=${videoId}`,
           mimeType,
