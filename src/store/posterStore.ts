@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { getCardLayout, PosterCard, PosterRatio } from '../lib/poster/types';
+import { getCardLayout, PosterCard, PosterRatio, PosterStyle } from '../lib/poster/types';
 import { Song } from '../types';
 
 function createCard(id: number, count: number, ratio: PosterRatio): PosterCard {
@@ -37,6 +37,11 @@ interface PosterState {
   /** Swap places with the next card above (1) or below (-1) on the same side of the person */
   moveLayer: (id: number, direction: 1 | -1) => void;
   setLayout: (count: number, ratio: PosterRatio) => void;
+  style: PosterStyle;
+  title: string;
+  tagline: string;
+  /** Changing the style moves the cards to where that style wants them */
+  setStyle: (style: PosterStyle) => void;
 }
 
 export const usePosterStore = create<PosterState>((set) => ({
@@ -75,7 +80,20 @@ export const usePosterStore = create<PosterState>((set) => ({
       ratio,
       selected: Math.min(state.selected, count - 1),
       cards: state.cards.map((c) =>
-        c.id < count ? { ...c, ...getCardLayout(count, c.id, ratio) } : c
+        c.id < count ? { ...c, ...getCardLayout(count, c.id, ratio, state.style) } : c
       ),
+    })),
+  style: 'klasik',
+  title: 'Midnight Play',
+  tagline: 'Personal playlist • Late night mood',
+  setStyle: (style) =>
+    set((state) => ({
+      style,
+      // On the floor the two nearest cards lie in front of the person
+      cards: state.cards.map((c) => ({
+        ...c,
+        ...(c.id < state.count ? getCardLayout(state.count, c.id, state.ratio, style) : {}),
+        inFront: style === 'lantai' && c.id < 2,
+      })),
     })),
 }));

@@ -16,7 +16,14 @@ import { getCoverSrc, loadImage, preparePhoto } from '../lib/poster/images';
 import { isInPolygon, Point } from '../lib/poster/perspective';
 import { removePhotoBackground } from '../lib/poster/removeBg';
 import { getCardShape, PosterScene, renderPoster, stackOrder } from '../lib/poster/renderPoster';
-import { CardTheme, getCardLayout, POSTER_SIZES, PosterCard, PosterRatio } from '../lib/poster/types';
+import {
+  CardTheme,
+  getCardLayout,
+  POSTER_SIZES,
+  POSTER_STYLES,
+  PosterCard,
+  PosterRatio,
+} from '../lib/poster/types';
 import { getSongDisplayMeta } from '../lib/utils';
 import { usePlayerStore } from '../store/playerStore';
 import { findNeighbour, usePosterStore } from '../store/posterStore';
@@ -29,6 +36,8 @@ const THEMES: Array<{ id: CardTheme; label: string }> = [
   { id: 'cover', label: 'Warna cover' },
   { id: 'glass', label: 'Abu' },
 ];
+
+const POLAROID_LABELS: Record<CardTheme, string> = { dark: 'Putih', cover: 'Warna cover', glass: 'Hitam' };
 
 interface SliderProps {
   label: string;
@@ -59,7 +68,8 @@ const chip = (active: boolean) =>
 
 export const Poster: React.FC = () => {
   const poster = usePosterStore();
-  const { photo, cutout, photoZoom, photoShift, ratio, count, selected, sparkle, set } = poster;
+  const { photo, cutout, photoZoom, photoShift, ratio, count, selected, sparkle, set, style, title, tagline } =
+    poster;
   const addToast = useUIStore((s) => s.addToast);
 
   const cards = useMemo(() => poster.cards.slice(0, count), [poster.cards, count]);
@@ -83,24 +93,24 @@ export const Poster: React.FC = () => {
 
   // Card images are rebuilt only when their content changes, not while they move
   const textureKeys = cards
-    .map((c) => [c.id, c.song?.videoId, c.progress, c.theme].join(':'))
+    .map((c) => [c.id, c.song?.videoId, c.progress, c.theme, style].join(':'))
     .join('|');
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       await Promise.all(
-        ['600 30px "Plus Jakarta Sans"', '800 46px "Plus Jakarta Sans"'].map((f) =>
+        ['600 30px "Plus Jakarta Sans"', '800 46px "Plus Jakarta Sans"', 'italic 800 46px "Plus Jakarta Sans"'].map((f) =>
           document.fonts.load(f).catch(() => [])
         )
       );
       const textures = await Promise.all(
         cards.map(async (c) => {
-          const key = [c.id, c.song?.videoId, c.progress, c.theme].join(':');
+          const key = [c.id, c.song?.videoId, c.progress, c.theme, style].join(':');
           const cached = textureCache.current.get(key);
           if (cached) return cached;
           const cover = c.song ? await loadImage(getCoverSrc(c.song)) : null;
-          const texture = drawCard(c, cover);
+          const texture = drawCard(c, cover, style);
           // A cover that failed to load is retried next time
           if (cover || !c.song) {
             if (textureCache.current.size > 60) textureCache.current.clear();
@@ -119,7 +129,7 @@ export const Poster: React.FC = () => {
 
   const scene: PosterScene | null =
     assets.textures.length === cards.length
-      ? { ...size, photo, cutout, photoZoom, photoShift, cards, sparkle, ...assets }
+      ? { ...size, photo, cutout, photoZoom, photoShift, cards, sparkle, style, title, tagline, ...assets }
       : null;
 
   latestScene.current = scene;
@@ -133,7 +143,7 @@ export const Poster: React.FC = () => {
       const moving = drag.current;
       if (!current || !canvasRef.current) return;
       const shown = moving
-        ? { ...current, cards: current.cards.map((c) => (c.id === moving.id ? { ...c, x: moving.x, y: moving.y } : c)) }
+        ? { ...current, draft: moving.id, cards: current.cards.map((c) => (c.id === moving.id ? { ...c, x: moving.x, y: moving.y } : c)) }
         : current;
       renderPoster(canvasRef.current, shown, PREVIEW_SCALE);
     });
@@ -160,7 +170,7 @@ export const Poster: React.FC = () => {
   const cardAt = (point: Point) =>
     stackOrder(cards)
       .reverse()
-      .find((c) => isInPolygon(point, getCardShape(c, size.width, size.height).outline));
+      .find((c) => isInPolygon(point, getCardShape(c, size.width, size.height, style).outline));
 
   // Touching a card must not scroll the page, swiping anywhere else on the poster still does
   const holdScroll = useRef<(e: TouchEvent) => void>(() => {});
@@ -290,6 +300,43 @@ export const Poster: React.FC = () => {
 
         <div className="space-y-4 min-w-0">
           <section className="ios-glass rounded-3xl p-4 space-y-3">
+            <h2 className="text-sm font-bold">Style poster</h2>
+            <div className="grid grid-cols-2 gap-2">
+              {POSTER_STYLES.map((s) => (
+                <button key={s.id} type="button" onClick={() => poster.setStyle(s.id)} aria-pressed={style === s.id} className={chip(style === s.id)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            {style === 'midnight' && (
+              <div className="space-y-2">
+                {(
+                  [
+                    ['title', 'Judul besar', title, 28],
+                    ['tagline', 'Tulisan bawah', tagline, 44],
+                  ] as const
+                ).map(([key, label, value, max]) => (
+                  <label key={key} className="flex items-center gap-3 text-xs font-semibold text-white/75">
+                    <span className="w-24 shrink-0">{label}</span>
+                    <input
+                      type="text"
+                      value={value}
+                      maxLength={max}
+                      onChange={(e) => set({ [key]: e.target.value })}
+                      className="flex-1 min-w-0 h-10 rounded-xl bg-white/10 border border-white/15 px-3 text-white"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+            {style === 'lantai' && (
+              <p className="text-xs text-white/55">
+                Paling pas untuk foto orang duduk di lantai atau rumput, lalu hapus background-nya.
+              </p>
+            )}
+          </section>
+
+          <section className="ios-glass rounded-3xl p-4 space-y-3">
             <h2 className="text-sm font-bold">1. Foto</h2>
             <div className="flex flex-wrap gap-2">
               <label className={`${chip(false)} inline-flex items-center gap-2 cursor-pointer`}>
@@ -380,15 +427,25 @@ export const Poster: React.FC = () => {
             )}
 
             <Slider label="Ukuran" value={card.size} min={0.18} max={0.7} step={0.01} onChange={(v) => update({ size: v })} />
-            <Slider label="Miring samping" value={card.tiltY} min={-45} max={45} onChange={(v) => update({ tiltY: v })} />
-            <Slider label="Miring atas" value={card.tiltX} min={-35} max={35} onChange={(v) => update({ tiltX: v })} />
-            <Slider label="Putar" value={card.rotate} min={-30} max={30} onChange={(v) => update({ rotate: v })} />
+            {style !== 'lantai' && (
+              <>
+                <Slider label="Miring samping" value={card.tiltY} min={-45} max={45} onChange={(v) => update({ tiltY: v })} />
+                <Slider label="Miring atas" value={card.tiltX} min={-35} max={35} onChange={(v) => update({ tiltX: v })} />
+              </>
+            )}
+            <Slider
+              label="Putar"
+              value={card.rotate}
+              min={style === 'lantai' ? -90 : -30}
+              max={style === 'lantai' ? 90 : 30}
+              onChange={(v) => update({ rotate: v })}
+            />
             <Slider label="Menit lagu" value={card.progress} min={0} max={1} step={0.01} onChange={(v) => update({ progress: v })} />
 
             <div className="flex flex-wrap gap-2">
               {THEMES.map((theme) => (
                 <button key={theme.id} type="button" onClick={() => update({ theme: theme.id })} className={chip(card.theme === theme.id)}>
-                  {theme.label}
+                  {style === 'polaroid' ? POLAROID_LABELS[theme.id] : theme.label}
                 </button>
               ))}
             </div>
@@ -396,7 +453,7 @@ export const Poster: React.FC = () => {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => update(getCardLayout(count, card.id, ratio))}
+                onClick={() => update(getCardLayout(count, card.id, ratio, style))}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-200 py-1"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reset posisi

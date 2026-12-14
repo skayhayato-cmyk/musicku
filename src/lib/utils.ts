@@ -133,14 +133,31 @@ export function formatDetailedDuration(seconds: number): string {
   return `${mins} min ${secs} sec`;
 }
 
+/**
+ * Google image servers resize on request. Search results only list 60-226px covers,
+ * which look blurry on the player, so ask for the size we really show.
+ */
+export function hiResImage(url: string, size = 544): string {
+  if (!/(googleusercontent|ggpht)\.com/.test(url)) return url;
+  const box = /=w(\d+)-h(\d+)/.exec(url);
+  if (box) {
+    const scale = size / Math.max(Number(box[1]), Number(box[2]));
+    if (scale <= 1) return url;
+    return url.replace(box[0], `=w${Math.round(Number(box[1]) * scale)}-h${Math.round(Number(box[2]) * scale)}`);
+  }
+  const square = /=s(\d+)/.exec(url);
+  return square && Number(square[1]) < size ? url.replace(square[0], `=s${size}`) : url;
+}
+
 export function getBestThumbnail(
   thumbnails?: Thumbnail[],
-  fallback = defaultCoverImg
+  fallback = defaultCoverImg,
+  size = 544
 ): string {
   if (!thumbnails || thumbnails.length === 0) return fallback;
   // Pick largest thumbnail
   const sorted = [...thumbnails].sort((a, b) => (b.width || 0) - (a.width || 0));
-  return sorted[0]?.url || fallback;
+  return sorted[0]?.url ? hiResImage(sorted[0].url, size) : fallback;
 }
 
 export function decodeHtmlEntities(str: string): string {

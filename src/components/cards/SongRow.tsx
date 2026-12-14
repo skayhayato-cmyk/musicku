@@ -40,7 +40,7 @@ export const SongRow: React.FC<SongRowProps> = ({
 
   const isCurrent = currentSong?.videoId === song.videoId;
   const liked = isLiked(song.videoId);
-  const coverUrl = getBestThumbnail(song.thumbnails);
+  const coverUrl = getBestThumbnail(song.thumbnails, undefined, 160);
   const meta = getSongDisplayMeta(song);
 
   const handleRowClick = () => {

@@ -1,5 +1,5 @@
 import { getSongDisplayMeta } from '../utils';
-import { CARD_HEIGHT, CARD_WIDTH, PosterCard } from './types';
+import { CARD_HEIGHT, CARD_WIDTH, cardHeightOf, PosterCard, PosterStyle } from './types';
 
 const FONT = '"Plus Jakarta Sans", "Manrope", sans-serif';
 
@@ -89,8 +89,58 @@ function bar(ctx: CanvasRenderingContext2D, x: number, y: number, width: number,
   ctx.fill();
 }
 
+/** Instant photo: thick bottom edge with the title written on it, and a strip of tape */
+function drawPolaroid(card: PosterCard, cover: HTMLImageElement | null): HTMLCanvasElement {
+  const height = cardHeightOf('polaroid');
+  const canvas = document.createElement('canvas');
+  canvas.width = CARD_WIDTH;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  const meta = card.song ? getSongDisplayMeta(card.song) : null;
+  const dark = card.theme === 'glass';
+  const tinted = card.theme === 'cover' && cover;
+
+  ctx.beginPath();
+  ctx.roundRect(0, 0, CARD_WIDTH, height, 14);
+  ctx.fillStyle = dark ? '#161618' : tinted ? coverColor(cover) : '#f7f4ee';
+  ctx.fill();
+  const ink = dark || tinted ? '#ffffff' : '#1d1b18';
+
+  if (cover) {
+    drawSquareCover(ctx, cover, 32, 32, 536);
+  } else {
+    ctx.fillStyle = '#b9b4aa';
+    ctx.fillRect(32, 32, 536, 536);
+    ctx.fillStyle = '#4b473f';
+    ctx.font = `600 34px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('Pilih lagu', CARD_WIDTH / 2, 312);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = ink;
+  ctx.font = `italic 800 46px ${FONT}`;
+  ctx.fillText(fitText(ctx, meta?.title || 'Judul lagu', 530), CARD_WIDTH / 2, 638);
+  ctx.globalAlpha = 0.68;
+  ctx.font = `italic 600 30px ${FONT}`;
+  ctx.fillText(fitText(ctx, meta?.artist || 'Nama artis', 530), CARD_WIDTH / 2, 686);
+  ctx.globalAlpha = 1;
+
+  ctx.translate(CARD_WIDTH / 2, 26);
+  ctx.rotate(-0.04);
+  ctx.fillStyle = 'rgba(226,214,170,0.78)';
+  ctx.fillRect(-92, -26, 184, 52);
+  return canvas;
+}
+
 /** The flat music card; the poster warps it into 3D afterwards */
-export function drawCard(card: PosterCard, cover: HTMLImageElement | null): HTMLCanvasElement {
+export function drawCard(
+  card: PosterCard,
+  cover: HTMLImageElement | null,
+  style: PosterStyle
+): HTMLCanvasElement {
+  if (style === 'polaroid') return drawPolaroid(card, cover);
   const canvas = document.createElement('canvas');
   canvas.width = CARD_WIDTH;
   canvas.height = CARD_HEIGHT;

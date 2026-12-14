@@ -3,30 +3,39 @@ import { useUIStore } from '../store/uiStore';
 import { usePlayerStore } from '../store/playerStore';
 import { api } from '../lib/api';
 import { Artist, Song, Album } from '../types';
-import { getBestThumbnail } from '../lib/utils';
+import { getBestThumbnail, shuffleArray } from '../lib/utils';
 import { SongRow } from '../components/cards/SongRow';
 import { AlbumCard } from '../components/cards/AlbumCard';
 import { HeroSkeleton, SongRowSkeleton } from '../components/ui/Skeleton';
-import { Play, CheckCircle2, User } from 'lucide-react';
+import { Play, Shuffle, CheckCircle2, User } from 'lucide-react';
 
 export const ArtistDetail: React.FC = () => {
   const { activeItem } = useUIStore();
   const { playSong } = usePlayerStore();
+  const { addToast } = useUIStore();
 
   const [artist, setArtist] = useState<Artist | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [loading, setLoading] = useState(true);
+  const [allSongs, setAllSongs] = useState<Song[] | null>(null);
+  const [loadingAll, setLoadingAll] = useState(false);
+  const [shown, setShown] = useState(50);
 
   const artistId = activeItem?.id;
 
   useEffect(() => {
     if (!artistId) return;
 
+    let stale = false;
     setLoading(true);
+    setAllSongs(null);
+    setLoadingAll(false);
+    setShown(50);
     api
       .getArtist(artistId)
       .then((res) => {
+        if (stale) return;
         setArtist(res.artist);
         setSongs(res.songs || []);
         setAlbums(res.albums || []);
@@ -34,8 +43,14 @@ export const ArtistDetail: React.FC = () => {
       })
       .catch((err) => {
         console.error('Artist load error:', err);
-        setLoading(false);
+        if (!stale) {
+          setArtist(null);
+          setLoading(false);
+        }
       });
+    return () => {
+      stale = true;
+    };
   }, [artistId]);
 
   if (loading) {
@@ -60,13 +75,49 @@ export const ArtistDetail: React.FC = () => {
     );
   }
 
-  const coverUrl = getBestThumbnail(artist.thumbnails);
+  const coverUrl = getBestThumbnail(artist.thumbnails, undefined, 1080);
 
   const handlePlayTopSongs = () => {
     if (songs.length > 0) {
       playSong(songs[0], songs);
     }
   };
+
+  const loadAllSongs = async () => {
+    if (!artistId || loadingAll) return;
+    const id = artistId;
+    setLoadingAll(true);
+    try {
+      const list = await api.getArtistSongs(id);
+      if (useUIStore.getState().activeItem?.id !== id) return;
+      setAllSongs(list);
+    } catch {
+      addToast('Gagal memuat semua lagu', 'Coba lagi sebentar', 'error');
+    } finally {
+      setLoadingAll(false);
+    }
+  };
+
+  const handleShuffle = () => {
+    const list: Song[] = allSongs?.length ? allSongs : songs;
+    if (list.length === 0) return;
+    const mixed = shuffleArray(list);
+    playSong(mixed[0], mixed);
+  };
+
+  const full = albums.filter((a: any) => !a.isSingle);
+  const singles = albums.filter((a: any) => a.isSingle);
+  const releaseGrid = (title: string, list: Album[]) =>
+    list.length > 0 && (
+      <section>
+        <h2 className="font-display text-xl font-bold text-white mb-3.5">{title}</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+          {list.map((album, i) => (
+            <AlbumCard key={`artist-album-${album.albumId || 'album'}-${i}`} album={album} />
+          ))}
+        </div>
+      </section>
+    );
 
   return (
     <div className="space-y-8 pb-24 md:pb-14">
@@ -92,7 +143,7 @@ export const ArtistDetail: React.FC = () => {
       </div>
 
       {/* Action Bar */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         <button
           onClick={handlePlayTopSongs}
           disabled={songs.length === 0}
@@ -100,36 +151,55 @@ export const ArtistDetail: React.FC = () => {
         >
           <Play className="w-4 h-4 fill-current ml-0.5" /> Putar Populer
         </button>
+        <button
+          onClick={handleShuffle}
+          disabled={songs.length === 0}
+          className="w-11 h-11 rounded-full ios-pill flex items-center justify-center text-white/80 hover:text-white active:scale-95 disabled:opacity-40"
+          title="Acak"
+        >
+          <Shuffle className="w-5 h-5" />
+        </button>
       </div>
 
-      {/* Popular Tracks */}
+      {/* Popular tracks, or every song once asked for */}
       {songs.length > 0 && (
         <section>
-          <h2 className="font-display text-xl font-bold text-white mb-3.5">Lagu Populer</h2>
+          <h2 className="font-display text-xl font-bold text-white mb-3.5">
+            {allSongs ? `Semua Lagu (${allSongs.length})` : 'Lagu Populer'}
+          </h2>
           <div className="ios-glass space-y-1 p-2 rounded-3xl">
-            {songs.slice(0, 10).map((song, i) => (
+            {(allSongs ? allSongs.slice(0, shown) : songs.slice(0, 10)).map((song, i) => (
               <SongRow
                 key={`${song.videoId}-${i}`}
                 song={song}
                 index={i}
-                playlistContext={songs}
+                playlistContext={allSongs || songs}
               />
             ))}
           </div>
+
+          {!allSongs && (
+            <button
+              onClick={loadAllSongs}
+              disabled={loadingAll}
+              className="mt-3 w-full min-h-[44px] rounded-full ios-pill text-sm font-bold text-white disabled:opacity-60"
+            >
+              {loadingAll ? 'Mengumpulkan semua lagu…' : 'Lihat Semua Lagu'}
+            </button>
+          )}
+          {allSongs && shown < allSongs.length && (
+            <button
+              onClick={() => setShown(shown + 50)}
+              className="mt-3 w-full min-h-[44px] rounded-full ios-pill text-sm font-bold text-white"
+            >
+              Tampilkan lebih banyak
+            </button>
+          )}
         </section>
       )}
 
-      {/* Discography / Albums */}
-      {albums.length > 0 && (
-        <section>
-          <h2 className="font-display text-xl font-bold text-white mb-3.5">Diskografi & Album</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {albums.map((album, i) => (
-              <AlbumCard key={`artist-album-${album.albumId || album.browseId || 'album'}-${i}`} album={album} />
-            ))}
-          </div>
-        </section>
-      )}
+      {releaseGrid('Diskografi & Album', full)}
+      {releaseGrid('Single & EP', singles)}
     </div>
   );
 };

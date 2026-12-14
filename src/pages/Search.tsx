@@ -3,7 +3,6 @@ import { useUIStore } from '../store/uiStore';
 import { usePlayerStore } from '../store/playerStore';
 import { api, SearchResult } from '../lib/api';
 import { getBestThumbnail, getSongDisplayMeta, DEFAULT_ARTIST_LABEL } from '../lib/utils';
-import { SongCard } from '../components/cards/SongCard';
 import { SongRow } from '../components/cards/SongRow';
 import { AlbumCard } from '../components/cards/AlbumCard';
 import { PlaylistCard } from '../components/cards/PlaylistCard';
@@ -332,7 +331,7 @@ export const Search: React.FC = () => {
                 <div className={results.topResult ? 'lg:col-span-8' : 'lg:col-span-12'}>
                   <h3 className="font-display text-lg font-bold text-white mb-3">Songs</h3>
                   <div className="ios-glass rounded-3xl p-2 space-y-1">
-                    {results.songs.slice(0, 6).map((song, i) => (
+                    {results.songs.slice(0, filter === 'songs' ? undefined : 6).map((song, i) => (
                       <SongRow
                         key={`search-song-row-${song.videoId || 'song'}-${i}`}
                         song={song}
@@ -344,20 +343,6 @@ export const Search: React.FC = () => {
                 </div>
               </div>
 
-              {filter === 'songs' && results.songs.length > 6 && (
-                <div className="mt-8">
-                  <h3 className="font-display text-lg font-bold text-white mb-4">More Songs</h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                    {results.songs.slice(6).map((song, i) => (
-                      <SongCard
-                        key={`search-more-song-${song.videoId || 'song'}-${i}`}
-                        song={song}
-                        playlistContext={results.songs}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
 

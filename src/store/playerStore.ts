@@ -4,6 +4,7 @@ import { audioEngine } from '../lib/audioEngine';
 import { api } from '../lib/api';
 import { shuffleArray, normalizeSong, getSongDisplayMeta, isGenericArtistLabel } from '../lib/utils';
 import { useLibraryStore } from './libraryStore';
+import { useUIStore } from './uiStore';
 
 interface PlayerState {
   currentSong: Song | null;
@@ -267,6 +268,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       useLibraryStore.getState().addToHistory(canonicalSong);
       audioEngine.playSong(canonicalSong);
+      audioEngine.warmUpcoming(finalQueue.slice(currentIndex + 1, currentIndex + 5));
 
       audioEngine.updateMediaSession(canonicalSong, {
         onPlay: () => {
@@ -353,6 +355,26 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           audioEngine.pause();
           set({ isPlaying: false });
           return;
+        }
+      }
+
+      // With the screen off YouTube cannot start a song, so go to the next one that has
+      // plain audio. The skipped songs stay in the queue.
+      if (typeof document !== 'undefined' && document.hidden) {
+        const before = get().currentSong?.videoId;
+        for (let i = nextIndex; i < Math.min(queue.length, nextIndex + 6); i++) {
+          const playable = await audioEngine.hasDirectAudio(queue[i]);
+          // Another song was picked while we were looking
+          if (get().currentSong?.videoId !== before) return;
+          if (playable) {
+            if (i > nextIndex) {
+              useUIStore
+                .getState()
+                .addToast('Latar belakang', `${i - nextIndex} lagu khusus YouTube dilewati`, 'info');
+            }
+            nextIndex = i;
+            break;
+          }
         }
       }
 

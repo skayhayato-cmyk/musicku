@@ -1,5 +1,13 @@
-import { createProjector, drawWarped, Point, projectOutline, tracePolygon } from './perspective';
-import { CARD_HEIGHT, CARD_WIDTH, PosterCard } from './types';
+import {
+  createFloorProjector,
+  createProjector,
+  drawWarped,
+  Point,
+  projectOutline,
+  tracePolygon,
+} from './perspective';
+import { drawPlayerBar, drawTitle, gradePhoto } from './midnight';
+import { CARD_WIDTH, cardHeightOf, PosterCard, PosterStyle } from './types';
 
 export interface PosterScene {
   width: number;
@@ -14,20 +22,23 @@ export interface PosterScene {
   textures: HTMLCanvasElement[];
   logo: HTMLImageElement | null;
   sparkle: boolean;
+  style: PosterStyle;
+  /** Texts of the Midnight Play style */
+  title: string;
+  tagline: string;
+  /** Card being dragged: it is warped more roughly so the drag stays smooth */
+  draft?: number;
 }
 
-export function getCardShape(card: PosterCard, width: number, height: number) {
+export function getCardShape(card: PosterCard, width: number, height: number, style: PosterStyle) {
   const cardWidth = card.size * width;
-  const cardHeight = (cardWidth * CARD_HEIGHT) / CARD_WIDTH;
-  const project = createProjector(
-    cardWidth,
-    cardHeight,
-    [card.x * width, card.y * height],
-    card.tiltX,
-    card.tiltY,
-    card.rotate
-  );
-  const radius = (56 / CARD_WIDTH) * cardWidth;
+  const cardHeight = (cardWidth * cardHeightOf(style)) / CARD_WIDTH;
+  const center: Point = [card.x * width, card.y * height];
+  const project =
+    style === 'lantai'
+      ? createFloorProjector(cardWidth, cardHeight, center, card.rotate, width, height)
+      : createProjector(cardWidth, cardHeight, center, card.tiltX, card.tiltY, card.rotate);
+  const radius = ((style === 'polaroid' ? 14 : 56) / CARD_WIDTH) * cardWidth;
   return { project, outline: projectOutline(project, cardWidth, cardHeight, radius), cardWidth };
 }
 
@@ -51,7 +62,8 @@ function drawPhoto(ctx: CanvasRenderingContext2D, image: ImageBitmap, scene: Pos
 const photoLayers = new WeakMap<ImageBitmap, Map<number, { key: string; canvas: HTMLCanvasElement }>>();
 
 function photoLayer(image: ImageBitmap, scene: PosterScene, outputScale: number) {
-  const key = [scene.width, scene.height, scene.photoZoom, scene.photoShift].join();
+  const graded = scene.style === 'midnight';
+  const key = [scene.width, scene.height, scene.photoZoom, scene.photoShift, graded].join();
   const byScale = photoLayers.get(image) ?? new Map();
   photoLayers.set(image, byScale);
   let layer = byScale.get(outputScale);
@@ -63,6 +75,7 @@ function photoLayer(image: ImageBitmap, scene: PosterScene, outputScale: number)
     ctx.setTransform(outputScale, 0, 0, outputScale, 0, 0);
     ctx.imageSmoothingQuality = 'high';
     drawPhoto(ctx, image, scene);
+    if (graded) gradePhoto(ctx, scene.width, scene.height, image === scene.cutout);
     layer = { key, canvas };
     byScale.set(outputScale, layer);
   }
@@ -79,60 +92,88 @@ interface Sprite {
 
 const cardSprites = new WeakMap<HTMLCanvasElement, Map<number, Sprite>>();
 
-/** A finished card with shadow and sparkle. It looks the same wherever the card is moved. */
+/** A finished card with shadow and sparkle. It is copied to its place on every redraw. */
 function cardSprite(scene: PosterScene, card: PosterCard, texture: HTMLCanvasElement, outputScale: number) {
-  const key = [scene.width, scene.height, card.size, card.tiltX, card.tiltY, card.rotate, card.theme, scene.sparkle].join();
+  const floor = scene.style === 'lantai';
+  const soft = scene.style === 'midnight' && !card.inFront;
+  const draft = floor && scene.draft === card.id;
+  // On the floor the shape depends on where the card is, elsewhere it can simply be moved
+  const key = [
+    scene.width, scene.height, scene.style, card.size, card.tiltX, card.tiltY, card.rotate,
+    card.theme, scene.sparkle, soft, draft, floor ? `${card.x},${card.y}` : '',
+  ].join();
   const byScale = cardSprites.get(texture) ?? new Map<number, Sprite>();
   cardSprites.set(texture, byScale);
   const known = byScale.get(outputScale);
   if (known?.key === key) return known;
 
-  const centered = { ...card, x: 0, y: 0 };
-  const { outline, cardWidth } = getCardShape(centered, scene.width, scene.height);
+  const cx = card.x * scene.width;
+  const cy = card.y * scene.height;
+  const { outline, cardWidth } = getCardShape(card, scene.width, scene.height, scene.style);
   const margin = cardWidth * 0.25;
-  const xs = outline.map(([x]) => x);
-  const ys = outline.map(([, y]) => y);
+  const xs = outline.map(([x]) => x - cx);
+  const ys = outline.map(([, y]) => y - cy);
   const left = Math.floor(Math.min(...xs) - margin);
   const top = Math.floor(Math.min(...ys) - margin);
   const canvas = known?.canvas ?? document.createElement('canvas');
   canvas.width = Math.ceil((Math.max(...xs) + margin - left) * outputScale);
   canvas.height = Math.ceil((Math.max(...ys) + margin - top) * outputScale);
   const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(outputScale, 0, 0, outputScale, -left * outputScale, -top * outputScale);
+  ctx.setTransform(outputScale, 0, 0, outputScale, -(cx + left) * outputScale, -(cy + top) * outputScale);
   ctx.imageSmoothingQuality = 'high';
-  drawCardLayer(ctx, scene, centered, texture);
+  drawCardLayer(ctx, scene, card, texture, draft);
+  if (soft) soften(canvas);
 
   const sprite = { key, canvas, left, top };
   byScale.set(outputScale, sprite);
   return sprite;
 }
 
+/** Out of focus and a bit darker. Shrinking and enlarging works on every phone browser. */
+function soften(canvas: HTMLCanvasElement) {
+  const small = document.createElement('canvas');
+  small.width = Math.max(1, Math.round(canvas.width / 3));
+  small.height = Math.max(1, Math.round(canvas.height / 3));
+  small.getContext('2d')!.drawImage(canvas, 0, 0, small.width, small.height);
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = 'rgba(8,10,24,0.28)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
 function drawCardLayer(
   ctx: CanvasRenderingContext2D,
   scene: PosterScene,
   card: PosterCard,
-  texture: HTMLCanvasElement
+  texture: HTMLCanvasElement,
+  draft: boolean
 ) {
-  const { project, outline, cardWidth } = getCardShape(card, scene.width, scene.height);
+  const { project, outline, cardWidth } = getCardShape(card, scene.width, scene.height, scene.style);
   const scale = ctx.getTransform().a;
+  const floor = scene.style === 'lantai';
+  const flat = scene.style === 'polaroid';
 
   // Side of the slab, peeking out on the far edge, with the drop shadow
-  const depth = cardWidth * 0.022 * (card.tiltY >= 0 ? 1 : -1);
+  const depth = flat ? 0 : cardWidth * 0.022 * (card.tiltY >= 0 ? 1 : -1);
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = cardWidth * 0.1 * scale;
-  ctx.shadowOffsetY = cardWidth * 0.05 * scale;
-  tracePolygon(ctx, outline, depth, Math.abs(depth) * 0.3);
-  ctx.fillStyle = card.theme === 'glass' ? '#6d6f74' : '#46474c';
+  ctx.shadowColor = floor ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = cardWidth * (floor ? 0.07 : 0.1) * scale;
+  ctx.shadowOffsetY = cardWidth * (floor ? 0.035 : 0.05) * scale;
+  tracePolygon(ctx, outline, floor ? 0 : depth, floor ? cardWidth * 0.018 : Math.abs(depth) * 0.3);
+  ctx.fillStyle = flat ? '#cfc9bd' : card.theme === 'glass' ? '#6d6f74' : '#46474c';
   ctx.fill();
   ctx.restore();
 
   ctx.save();
-  ctx.globalAlpha = card.theme === 'glass' ? 0.93 : 1;
-  drawWarped(ctx, texture, project);
+  ctx.globalAlpha = card.theme === 'glass' && !flat ? 0.93 : 1;
+  drawWarped(ctx, texture, project, draft ? 4 : 10, draft ? 7 : 16);
   ctx.restore();
 
-  if (scene.sparkle) {
+  if (scene.sparkle && !floor && !flat) {
     drawStar(ctx, project(0.97, 0.02), cardWidth * 0.11);
     drawStar(ctx, project(1.05, 0.11), cardWidth * 0.045);
   }
@@ -159,7 +200,8 @@ function drawBrand(ctx: CanvasRenderingContext2D, scene: PosterScene) {
   ctx.font = '800 46px "Plus Jakarta Sans", "Manrope", sans-serif';
   const textWidth = ctx.measureText('nexamusic').width;
   const x = (scene.width - icon - 18 - textWidth) / 2;
-  const y = scene.height - icon - 48;
+  // Midnight Play has its player bar at the bottom, so the mark moves to the top
+  const y = scene.style === 'midnight' ? 34 : scene.height - icon - 48;
   ctx.shadowColor = 'rgba(0,0,0,0.6)';
   ctx.shadowBlur = 16;
   if (scene.logo) {
@@ -212,10 +254,13 @@ export function renderPoster(canvas: HTMLCanvasElement, scene: PosterScene, outp
       });
 
   drawCards(false);
+  // The title sits over the blurred cards and behind the person, like on a magazine cover
+  if (scene.style === 'midnight') drawTitle(ctx, scene);
   if (scene.cutout) {
     ctx.drawImage(photoLayer(scene.cutout, scene, outputScale), 0, 0, scene.width, scene.height);
   }
   drawCards(true);
 
+  if (scene.style === 'midnight') drawPlayerBar(ctx, scene);
   drawBrand(ctx, scene);
 }

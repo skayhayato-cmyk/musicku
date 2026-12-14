@@ -5,6 +5,7 @@
 // Keeping the logic here means both environments always behave identically.
 
 import { getYTMusic, getCached, setCached } from './ytmusic.js';
+import { loadArtist, loadArtistSongs, loadPlaylist, searchManySongs } from './catalog.js';
 import {
   fetchLyricsFromLrcLib,
   fetchLyricsFromNetEase,
@@ -297,13 +298,13 @@ export async function handleSearch(query: string, type: string) {
   const yt = await getYTMusic();
 
   if (type === 'songs') {
-    const rawSongs = await yt.searchSongs(query);
+    const rawSongs = await searchManySongs(query, 3);
     const songs = dedupeBy(
       rawSongs.map((s: any) => normalizeTrackMetadata(s)),
       (s: any) => s?.videoId
     );
     const result = { songs, artists: [], albums: [], playlists: [] };
-    setCached(cacheKey, result, 5 * 60 * 1000);
+    if (songs.length) setCached(cacheKey, result, 5 * 60 * 1000);
     return result;
   }
 
@@ -419,119 +420,76 @@ export async function handleAlbum(albumId: string) {
   if (cached) return cached;
 
   const yt = await getYTMusic();
-  const album: any = await yt.getAlbum(albumId);
+  let album: any = null;
+  if (/^(VL|OLAK|PL|RD)/.test(albumId)) {
+    const { header, songs } = await loadPlaylist(albumId);
+    album = { type: 'ALBUM', ...header, albumId, playlistId: albumId, songs };
+  } else if (albumId.startsWith('MPREb')) {
+    album = await yt.getAlbum(albumId);
+    if (!album?.songs?.length && album?.playlistId) {
+      album = { ...album, songs: (await loadPlaylist(album.playlistId)).songs };
+    }
+  }
+  if (!album?.songs?.length) throw new Error('Album has no tracks');
+
   const normalizedAlbum = normalizeCollectionMetadata(album);
   const fallbackArtist = normalizedAlbum?.artist;
   const fallbackAlbumObj = normalizedAlbum?.name
     ? { name: normalizedAlbum.name, albumId: normalizedAlbum.albumId || albumId }
     : undefined;
-  const normalizedSongs = Array.isArray(album?.songs)
-    ? album.songs.map((s: any) => normalizeTrackMetadata(s, fallbackArtist, fallbackAlbumObj))
-    : [];
+  const normalizedSongs = album.songs.map((s: any) =>
+    normalizeTrackMetadata(
+      { ...s, thumbnails: s.thumbnails?.length ? s.thumbnails : normalizedAlbum.thumbnails },
+      fallbackArtist,
+      fallbackAlbumObj
+    )
+  );
   const finalAlbum = { ...normalizedAlbum, songs: normalizedSongs };
   setCached(cacheKey, finalAlbum, 30 * 60 * 1000);
   return finalAlbum;
 }
 
 export async function handleArtist(artistId: string) {
-  const cacheKey = `artist:${artistId}`;
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
+  const page = await loadArtist(artistId);
+  return {
+    artist: page.artist,
+    songs: page.songs.map((s: any) => normalizeTrackMetadata(s)),
+    albums: page.albums,
+  };
+}
 
-  const yt = await getYTMusic();
-  const [artist, songs, albums] = await Promise.all([
-    yt.getArtist(artistId).catch(() => null),
-    yt.getArtistSongs(artistId).catch(() => []),
-    yt.getArtistAlbums(artistId).catch(() => []),
-  ]);
-
-  const normalizedArtist = artist ? normalizeCollectionMetadata(artist) : null;
-  const fallbackArtist = normalizedArtist?.name
-    ? { name: normalizedArtist.name, artistId: normalizedArtist.artistId || artistId }
-    : undefined;
-  const normalizedSongs = (songs || []).map((s: any) => normalizeTrackMetadata(s, fallbackArtist));
-  const normalizedAlbums = (albums || []).map((al: any) => normalizeCollectionMetadata(al));
-
-  const result = { artist: normalizedArtist, songs: normalizedSongs, albums: normalizedAlbums };
-  setCached(cacheKey, result, 30 * 60 * 1000);
-  return result;
+export async function handleArtistSongs(artistId: string) {
+  const { songs } = await loadArtistSongs(artistId);
+  return { songs: songs.map((s: any) => normalizeTrackMetadata(s)) };
 }
 
 export async function handlePlaylist(playlistId: string) {
-  const cleanId = (playlistId || '').trim();
+  const cleanId = (playlistId || '').trim().replace(/^VL/, '');
   if (!cleanId) return { playlist: null, videos: [] };
 
   const cacheKey = `playlist:${cleanId}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
-  const yt = await getYTMusic();
-  const idVariants = cleanId.startsWith('VL')
-    ? [cleanId, cleanId.slice(2)]
-    : [cleanId, `VL${cleanId}`];
-
-  let rawPlaylist: any = null;
-  let rawVideos: any[] = [];
-
-  for (const variant of idVariants) {
-    const [pl, vids] = await Promise.all([
-      yt.getPlaylist(variant).catch(() => null),
-      yt.getPlaylistVideos(variant).catch(() => []),
-    ]);
-    if (pl && !rawPlaylist) rawPlaylist = pl;
-    if (Array.isArray(vids) && vids.length > rawVideos.length) {
-      rawVideos = vids;
-    }
-    if (rawPlaylist && rawVideos.length > 0) break;
-  }
-
-  // Fallback for album-style playlist IDs (OLAK / MPREb) if playlist endpoints returned empty
-  if ((!rawPlaylist || rawVideos.length === 0) && (cleanId.startsWith('OLAK') || cleanId.startsWith('MPREb'))) {
-    try {
-      const album: any = await yt.getAlbum(cleanId).catch(() => null);
-      if (album && Array.isArray(album.songs) && album.songs.length > 0) {
-        rawPlaylist = rawPlaylist || {
-          type: 'PLAYLIST',
-          playlistId: cleanId,
-          name: album.name,
-          artist: album.artist,
-          thumbnails: album.thumbnails,
-        };
-        rawVideos = album.songs;
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  const normalizedVideos = dedupeBy(
-    (rawVideos || [])
-      .filter((v: any) => v && v.videoId)
-      .map((v: any) => normalizeTrackMetadata(v)),
+  const { header, songs } = await loadPlaylist(cleanId);
+  const videos = dedupeBy(
+    songs.map((v: any) => normalizeTrackMetadata(v)),
     (v: any) => v.videoId
   );
+  const playlist =
+    header || videos.length
+      ? {
+          type: 'PLAYLIST',
+          playlistId: cleanId,
+          name: stripEmojisAndTrim(header?.name) || 'Playlist Pilihan',
+          ...(header?.artist ? { artist: header.artist } : {}),
+          thumbnails: header?.thumbnails?.length ? header.thumbnails : videos[0]?.thumbnails || [],
+          videoCount: videos.length,
+        }
+      : null;
 
-  let normalizedPlaylist = rawPlaylist ? normalizeCollectionMetadata(rawPlaylist) : null;
-  if (!normalizedPlaylist && normalizedVideos.length > 0) {
-    normalizedPlaylist = {
-      type: 'PLAYLIST',
-      playlistId: cleanId,
-      name: 'Playlist Pilihan',
-      thumbnails: normalizedVideos[0]?.thumbnails || [],
-      videoCount: normalizedVideos.length,
-    };
-  } else if (normalizedPlaylist) {
-    normalizedPlaylist = {
-      ...normalizedPlaylist,
-      playlistId: normalizedPlaylist.playlistId || cleanId,
-      videoCount: Math.max(normalizedVideos.length, normalizedPlaylist.videoCount || 0),
-    };
-  }
-
-  const result = { playlist: normalizedPlaylist, videos: normalizedVideos };
-  if (normalizedPlaylist || normalizedVideos.length > 0) {
-    setCached(cacheKey, result, 30 * 60 * 1000);
-  }
+  const result = { playlist, videos };
+  if (videos.length > 0) setCached(cacheKey, result, 30 * 60 * 1000);
   return result;
 }
 

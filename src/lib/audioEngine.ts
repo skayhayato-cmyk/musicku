@@ -1,5 +1,5 @@
 import { Song } from '../types';
-import { getSongDisplayMeta } from './utils';
+import { getSongDisplayMeta, getBestThumbnail } from './utils';
 
 type PlaybackListener = (state: {
   currentTime: number;
@@ -234,6 +234,8 @@ class AudioEngine {
    * Web Audio API oscillator carrier to retain Android audio focus
    */
   private startCarrier() {
+    // Real audio keeps the session alive by itself; the tone would only hum under the music
+    if (this.isUsingNativeStream) return;
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (AudioCtx) {
@@ -308,7 +310,12 @@ class AudioEngine {
           this.clearAutoResumeTimers();
           return;
         }
-        if (this.ytPlayer && typeof this.ytPlayer.getPlayerState === 'function') {
+        // Direct audio that is running again needs no more nudging
+        if (this.isUsingNativeStream && this.nativeAudio && !this.nativeAudio.paused) {
+          this.clearAutoResumeTimers();
+          return;
+        }
+        if (!this.isUsingNativeStream && this.ytPlayer && typeof this.ytPlayer.getPlayerState === 'function') {
           try {
             const state = this.ytPlayer.getPlayerState();
             if (state === 1) {
@@ -450,6 +457,8 @@ class AudioEngine {
   }
 
   private async requestWakeLock() {
+    // Only the YouTube player needs the screen on
+    if (this.isUsingNativeStream) return;
     if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
       try {
         if (!this.wakeLockSentinel) {
@@ -497,10 +506,7 @@ class AudioEngine {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
 
     try {
-      const coverUrl =
-        song.thumbnails?.[song.thumbnails.length - 1]?.url ||
-        song.thumbnails?.[0]?.url ||
-        '/apple-touch-icon.png';
+      const coverUrl = getBestThumbnail(song.thumbnails, '/apple-touch-icon.png', 512);
 
       const artworkList: MediaImage[] = [
         { src: coverUrl, sizes: '96x96', type: 'image/jpeg' },
@@ -810,6 +816,23 @@ class AudioEngine {
     if (request === this.playRequest) this.fallbackToIframe(song);
   }
 
+  /** True when the song has a plain audio link, so it can play with the screen off */
+  public async hasDirectAudio(song: Song): Promise<boolean> {
+    try {
+      const data = await this.lookupStream(song);
+      return Boolean(data?.success && (data.proxyUrl || data.streamUrl));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Look up the next few songs early, so the choice is instant once the app is in the background */
+  public warmUpcoming(songs: Song[]) {
+    songs.forEach((song) => {
+      if (song?.videoId) this.lookupStream(song).catch(() => {});
+    });
+  }
+
   public async preloadSong(song: Song) {
     if (!song?.videoId || this.preloadedIds.has(song.videoId)) return;
     if (this.preloadedIds.size > 60) {
@@ -851,7 +874,8 @@ class AudioEngine {
 
       await this.nativeAudio.play();
 
-      this.startCarrier();
+      this.stopCarrier();
+      this.releaseWakeLock();
       this.startTicker();
       this.updateMediaSession(song);
       this.notify();
@@ -876,6 +900,7 @@ class AudioEngine {
   private fallbackToIframe(song: Song) {
     this.isUsingNativeStream = false;
     this.currentStreamSource = 'ytmusic-iframe';
+    this.requestWakeLock();
     this.initNativeAudio();
 
     // Reset native audio anchor to valid 19.2kHz WAV carrier stream so Chrome keeps notification active
