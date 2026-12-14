@@ -766,7 +766,7 @@ class AudioEngine {
   }
 
   /** Where to get the audio of a song. Kept for a while so a song change in the background is immediate. */
-  private lookupStream(song: Song): Promise<any> {
+  private lookupStream(song: Song, timeoutMs = 3800): Promise<any> {
     const known = this.lookups.get(song.videoId);
     if (known && Date.now() - known.at < 10 * 60 * 1000) return known.data;
 
@@ -774,7 +774,7 @@ class AudioEngine {
     const durationParam = song.duration ? `&duration=${Math.round(song.duration)}` : '';
     const data = fetch(
       `/api/ytmusic/stream/${encodeURIComponent(song.videoId)}?title=${encodeURIComponent(songTitle)}&artist=${encodeURIComponent(songArtist)}${durationParam}`,
-      { signal: AbortSignal.timeout(3800) }
+      { signal: AbortSignal.timeout(timeoutMs) }
     ).then((res) => (res.ok ? res.json() : null));
 
     if (this.lookups.size > 60) this.lookups.clear();
@@ -817,9 +817,9 @@ class AudioEngine {
   }
 
   /** Plain audio link of the song, or null when only the YouTube player can play it */
-  public async getDirectUrl(song: Song): Promise<string | null> {
+  public async getDirectUrl(song: Song, timeoutMs?: number): Promise<string | null> {
     try {
-      const data = await this.lookupStream(song);
+      const data = await this.lookupStream(song, timeoutMs);
       return data?.success ? data.proxyUrl || data.streamUrl || null : null;
     } catch {
       return null;
